@@ -806,6 +806,109 @@ def _style_plotly_dark(
     return fig
 
 
+
+AVATAR_DIR = os.path.join(BASE_DIR, "assets", "avatars")
+FAMILY_PERSONA_META: dict[str, dict[str, str]] = {
+    "1_專案與產品管理 (PM/Agile)": {
+        "file": "avatar_1_pm.png",
+        "persona": "敏捷專案舵手",
+        "core": "Agile / Scrum / PMP / Roadmap",
+        "action": "引導敏捷交付與跨團隊產品價值鏈",
+        "accent": "#FBBF24",
+    },
+    "2_資訊安全與合規 (InfoSec)": {
+        "file": "avatar_2_infosec.png",
+        "persona": "資安防禦守門員",
+        "core": "CISSP / SecOps / NIST / ISO 27001",
+        "action": "強化零信任架構、風險治理與合規防禦",
+        "accent": "#FB7185",
+    },
+    "3_數據與人工智慧 (Data/AI)": {
+        "file": "avatar_3_data_ai.png",
+        "persona": "數據與 AI 探索者",
+        "core": "Python / ML / SQL / Data Pipeline",
+        "action": "深化資料建模、模型治理與 AI 應用落地",
+        "accent": "#A78BFA",
+    },
+    "4_雲端與基礎架構 (Cloud/Infra)": {
+        "file": "avatar_4_cloud.png",
+        "persona": "雲端架構領航者",
+        "core": "AWS / Azure / Terraform / K8s",
+        "action": "加速雲端現代化、IaC 自動化與架構治理",
+        "accent": "#38BDF8",
+    },
+    "5_軟體工程與開發 (Software Dev)": {
+        "file": "avatar_5_dev.png",
+        "persona": "全端系統架構師",
+        "core": "Python / Java / APIs / Git / CI/CD",
+        "action": "建構高可用系統架構、模組化開發與測試",
+        "accent": "#34D399",
+    },
+    "6_IT支援與系統維運 (IT Support/Ops)": {
+        "file": "avatar_6_ops.png",
+        "persona": "系統維運守護者",
+        "core": "Linux / ITIL / Monitoring / SysAdmin",
+        "action": "強化可觀測監控、故障排除與穩定維運",
+        "accent": "#2DD4BF",
+    },
+}
+
+
+def _resolve_avatar_path(filename: str) -> str:
+    """依序檢查 .png / .jpg / .jpeg，相容使用者直接下載之副檔名。"""
+    stem = os.path.splitext(filename)[0]
+    for ext in (".png", ".jpg", ".jpeg", ".webp"):
+        cand = os.path.join(AVATAR_DIR, stem + ext)
+        if os.path.exists(cand):
+            return cand
+    return os.path.join(AVATAR_DIR, filename)
+
+
+def _render_family_avatar_card(fam_name: str, top_prob_pct: float, rankings: list[dict]) -> None:
+    """於 Tab 2 建議區左側渲染動態適配度標頭、3:4 完稿角色圖卡與次要候選。"""
+    meta = FAMILY_PERSONA_META.get(
+        str(fam_name),
+        {
+            "file": "avatar_4_cloud.png",
+            "persona": "IT 職能適配角色",
+            "accent": "#38BDF8",
+        },
+    )
+    img_path = _resolve_avatar_path(meta["file"])
+    accent_hex = meta["accent"]
+
+    sec_html = ""
+    if len(rankings) >= 2:
+        sec_raw = str(rankings[1].get("job_family", ""))
+        sec_clean = re.sub(r"^\d+_", "", sec_raw).split(" (", 1)[0].strip() or sec_raw
+        sec_pct = float(rankings[1].get("probability", 0.0)) * 100.0
+        sec_html = (
+            f'<div style="margin:0.75rem 0 0.65rem 0;padding:0.55rem 0.8rem;border-radius:6px;'
+            f'background:rgba(15,23,42,0.72);border:1px solid rgba(148,163,184,0.24);'
+            f'font-size:0.82rem;color:#CBD5E1;display:flex;justify-content:space-between;align-items:center;">'
+            f'<span>次要候選：{html.escape(sec_clean)}</span>'
+            f'<strong style="color:#E2E8F0;white-space:nowrap;margin-left:0.5rem;">{sec_pct:.1f}%</strong>'
+            f'</div>'
+        )
+
+    with st.container(border=True):
+        st.markdown(
+            f"""
+            <div style="border-left:4px solid {accent_hex};padding:0.45rem 0.75rem;border-radius:6px;background:rgba(26,39,66,0.62);margin-bottom:0.6rem;display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:0.84rem;font-weight:700;color:{accent_hex};">專屬職涯適配結果</span>
+                <span style="font-size:0.95rem;font-weight:800;color:#F1F5F9;white-space:nowrap;">主適配度 {top_prob_pct:.1f}%</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if os.path.exists(img_path):
+            st.image(img_path, width="stretch")
+        else:
+            st.info(f"尚未偵測到角色圖檔：`assets/avatars/{meta['file']}`")
+        if sec_html:
+            st.markdown(sec_html, unsafe_allow_html=True)
+
+
 def _strip_cert_std_prefix(col_name: str) -> str:
     s = str(col_name)
     if s.startswith("cert_"):
@@ -823,21 +926,27 @@ def _clean_mode_label(raw_label: str) -> str:
 
 
 def _format_advice_content(raw_content: str, is_cloud_mode: bool) -> str:
-    text = str(raw_content).strip()
+    """依實際套用模式呈現適配度解析標題，並安全清理偶發格式殘留（絕不誤刪正文）。"""
+    text = str(raw_content or "").strip()
+    text = re.sub(r"^\*{1,2}\s*[：:]\s*", "", text)
+    text = re.sub(r"(?m)^\s*[\(（]?\d+\s*字[\)）]\s*$", "", text)
+    text = re.sub(r"(?m)^\s*[\(（]\d{2,4}\s*$", "", text)
+    text = re.sub(r"`\s*(#{2,3}\s*[^`\n]+?)\s*`", r"\1", text)
+
     target_heading = (
         "適配度解析（引用 Gemini API 雲端模式）"
         if is_cloud_mode
         else "適配度解析（離線結構化模板模式）"
     )
     text = re.sub(
-        r"^(?:#*\s*|\d+\.\s*)?\*{0,2}適配度解析(?:（[^）]*）)?\*{0,2}\s*[：:]\s*",
+        r"^(?:#{1,4}\s*|\d+\.\s*)?\*{0,2}適配度解析(?:（[^）]*）|\([^)]*\))?\*{0,2}\s*[：:]\s*",
         f"### {target_heading}\n\n",
         text,
         count=1,
         flags=re.MULTILINE,
     )
     text = re.sub(
-        r"^(?:#*\s*|\d+\.\s*)?\*{0,2}適配度解析(?:（[^）]*）)?\*{0,2}\s*$",
+        r"^(?:#{1,4}\s*|\d+\.\s*)?\*{0,2}適配度解析(?:（[^）]*）|\([^)]*\))?\*{0,2}\s*$",
         f"### {target_heading}",
         text,
         count=1,
@@ -847,20 +956,17 @@ def _format_advice_content(raw_content: str, is_cloud_mode: bool) -> str:
         text = f"### {target_heading}\n\n{text}"
 
     text = re.sub(
-        r"^(?:#*\s*|\d+\.\s*)?\*{0,2}補強與行動建議\*{0,2}\s*[：:]\s*",
+        r"^(?:#{1,4}\s*|\d+\.\s*)?\*{0,2}補強與行動建議\*{0,2}\s*[：:]\s*",
         "### 補強與行動建議\n\n",
         text,
-        count=1,
         flags=re.MULTILINE,
     )
     text = re.sub(
-        r"^(?:#*\s*|\d+\.\s*)?\*{0,2}補強與行動建議\*{0,2}\s*$",
+        r"^(?:#{1,4}\s*|\d+\.\s*)?\*{0,2}補強與行動建議\*{0,2}\s*$",
         "### 補強與行動建議",
         text,
-        count=1,
         flags=re.MULTILINE,
     )
-
     text = text.replace("目標職缺 JD 調整", "目標職缺說明書（Job Description）")
     text = re.sub(r"目標職缺\s*JD", "目標職缺說明書（Job Description）", text)
     return text
@@ -2833,10 +2939,14 @@ with tab2:
                 with st.expander("檢視完整錯誤紀錄", expanded=False):
                     st.markdown(fb_details)
 
-        with st.container(border=True):
-            st.markdown('<div class="advice-card-body">', unsafe_allow_html=True)
-            st.markdown(_format_advice_content(advice_res.get("content", ""), is_cloud))
-            st.markdown("</div>", unsafe_allow_html=True)
+        av_col, adv_col = st.columns([1.0, 2.35], gap="large")
+        with av_col:
+            _render_family_avatar_card(best_fam, best_prob, rankings)
+        with adv_col:
+            with st.container(border=True):
+                st.markdown('<div class="advice-card-body">', unsafe_allow_html=True)
+                st.markdown(_format_advice_content(advice_res.get("content", ""), is_cloud))
+                st.markdown("</div>", unsafe_allow_html=True)
 
     st.write("")
     _render_glossary_expander(

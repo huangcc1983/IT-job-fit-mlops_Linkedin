@@ -13,11 +13,11 @@ except Exception:  # pragma: no cover
 
 
 AVAILABLE_MODELS: List[str] = [
-    "gemini-4-hydrogen",
-    "gemini-3.8-flash",
-    "gemini-3.7-flash",
-    "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.7-flash",
+    "gemini-3.8-flash",
+    "gemini-4-hydrogen",
 ]
 
 DEFAULT_FALLBACK_ORDER: List[str] = list(AVAILABLE_MODELS)
@@ -234,8 +234,8 @@ def _generate_offline_fallback(
     advice_md = f"""
 ### 補強與行動建議
 
-* **該職務家族代表性高權重特徵參考**：`{feat_text}`（僅供方向對照，實際應徵仍需依目標職缺說明書（Job Description）調整）。
-* **建議做法**：先盤點既有證照／合規框架與實務專案成果的對應關係，再針對目標職缺說明書（Job Description）缺少的關鍵技能安排階段性學習與作品呈現。
+* **該職務家族代表性高權重特徵參考**：`{feat_text}`（僅供職能方向對照）。
+* **建議做法**：先盤點既有證照／合規框架與實務專案成果的對應關係，再對照目標職缺說明書（Job Description）補齊缺少的關鍵技能與作品呈現。
 """.strip()
 
     full_md = f"{analysis_md}\n\n{advice_md}"
@@ -260,25 +260,99 @@ def _generate_offline_fallback(
     }
 
 
+def _extract_response_text(response) -> str:
+    """從 candidates.content.parts 拼接非思考（non-thought）正文，避免殘缺片段。"""
+    candidates = getattr(response, "candidates", None) or []
+    if candidates:
+        content = getattr(candidates[0], "content", None)
+        parts = getattr(content, "parts", None) or []
+        chunks: List[str] = []
+        for part in parts:
+            if getattr(part, "thought", False):
+                continue
+            p_text = getattr(part, "text", None)
+            if p_text:
+                chunks.append(str(p_text))
+        joined = "".join(chunks).strip()
+        if joined:
+            return joined
+    return (getattr(response, "text", None) or "").strip()
+
+
+def _clean_cloud_markdown(raw_text: str) -> str:
+    """清理模型輸出偶發之字數標註、反引號誤包標題與殘留符號。"""
+    text = (raw_text or "").strip()
+    text = re.sub(r"\s*[\(（]\s*\d+\s*字\s*[\)）]\s*", " ", text)
+    text = re.sub(r"(?m)^\s*[\(（]?\d+\s*字\s*[\)）]\s*$", "", text)
+    text = re.sub(r"`\s*(#{2,3}\s*[^`\n]+?)\s*`", r"\1", text)
+    text = re.sub(r"^\*{1,2}\s*[：:]\s*", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _validate_cloud_response(response, text: str) -> Tuple[bool, str]:
+    """檢核雲端回應是否完整，避免 MAX_TOKENS 截斷或斷頭斷尾殘文直接顯示。"""
+    if not text:
+        return False, "回傳空白"
+
+    candidates = getattr(response, "candidates", None) or []
+    if candidates:
+        finish_reason = str(getattr(candidates[0], "finish_reason", "") or "").upper()
+        if "MAX_TOKENS" in finish_reason:
+            return False, "輸出截斷(MAX_TOKENS)"
+
+    if "適配度解析" not in text or "補強與行動建議" not in text:
+        return False, "缺少必要章節"
+
+    head_part, tail_part = text.split("補強與行動建議", 1)
+    if len(text) < 240 or len(head_part.strip()) < 90 or len(tail_part.strip()) < 90:
+        return False, "輸出過短疑遭截斷"
+
+    if re.search(r"[\(（]\d{1,4}\s*$", text):
+        return False, "尾端殘留截斷片段"
+
+    if not re.search(r"[。！？\.\)\）\*`]$", text):
+        return False, "尾端未正常結束"
+
+    return True, ""
+
+
 def _call_model_with_timeout(client, candidate_model: str, prompt: str, timeout_sec: float):
-    """使用非阻塞執行緒池執行單次模型請求，並限制輸出上限以加快回應速度。"""
-    gen_config = (
-        types.GenerateContentConfig(max_output_tokens=2048, temperature=0.4)
-        if types is not None
-        else None
-    )
+    """使用非阻塞執行緒池執行單次模型請求；放寬輸出上限並對 Flash 模型關閉思考預算以防截斷。"""
+    def _build_config(disable_thinking: bool):
+        if types is None:
+            return None
+        kwargs = {"max_output_tokens": 4096, "temperature": 0.4}
+        if disable_thinking and hasattr(types, "ThinkingConfig"):
+            try:
+                kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+            except Exception:
+                pass
+        return types.GenerateContentConfig(**kwargs)
 
     def _invoke():
-        if gen_config is not None:
+        use_no_think = "flash" in candidate_model.lower()
+        gen_config = _build_config(disable_thinking=use_no_think)
+        try:
+            if gen_config is not None:
+                return client.models.generate_content(
+                    model=candidate_model,
+                    contents=prompt,
+                    config=gen_config,
+                )
             return client.models.generate_content(
                 model=candidate_model,
                 contents=prompt,
-                config=gen_config,
             )
-        return client.models.generate_content(
-            model=candidate_model,
-            contents=prompt,
-        )
+        except Exception as exc:
+            if use_no_think and "thinking" in str(exc).lower():
+                fallback_cfg = _build_config(disable_thinking=False)
+                return client.models.generate_content(
+                    model=candidate_model,
+                    contents=prompt,
+                    config=fallback_cfg,
+                )
+            raise
 
     executor = ThreadPoolExecutor(max_workers=1)
     future = executor.submit(_invoke)
@@ -286,7 +360,6 @@ def _call_model_with_timeout(client, candidate_model: str, prompt: str, timeout_
         return future.result(timeout=timeout_sec)
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
-
 
 def generate_career_advice(
     selected_certs_stds: List[str],
@@ -372,9 +445,10 @@ def generate_career_advice(
                 prompt=prompt,
                 timeout_sec=call_timeout,
             )
-            text = (getattr(response, "text", None) or "").strip()
-            text = re.sub(r"\s*[\(（]\s*\d+\s*字\s*[\)）]\s*", " ", text).strip()
-            if text:
+            raw_text = _extract_response_text(response)
+            text = _clean_cloud_markdown(raw_text)
+            is_valid, invalid_reason = _validate_cloud_response(response, text)
+            if is_valid:
                 fallback_note = ""
                 if candidate_model != model_name or len(errors_log) > 0:
                     fallback_note = (
@@ -391,8 +465,8 @@ def generate_career_advice(
                     "fallback_details": "\n".join(f"- {_mask_secret(e, api_key)}" for e in errors_log),
                     "markdown": final_md,
                 }
-            errors_log.append(f"{candidate_model} 回傳空白內容")
-            attempt_tags.append(f"{candidate_model}(回傳空白)")
+            errors_log.append(f"{candidate_model} {invalid_reason}")
+            attempt_tags.append(f"{candidate_model}({invalid_reason})")
         except FuturesTimeoutError:
             errors_log.append(f"{candidate_model} 逾時（>{call_timeout:.1f} 秒）")
             attempt_tags.append(f"{candidate_model}(逾時)")
