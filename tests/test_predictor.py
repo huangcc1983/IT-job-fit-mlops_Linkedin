@@ -42,5 +42,45 @@ class TestITJobFitSystem(unittest.TestCase):
         self.assertEqual(len(out["rankings"]), 6)
 
 
+class TestDemoPresets(unittest.TestCase):
+    """驗證 app.py 所有 Demo 快速範例選項皆 100% 命中 step8_ui_catalog.json，避免靜默漏選。"""
+
+    def test_all_demo_presets_match_catalog(self):
+        import ast
+        import json
+
+        base_dir = Path(__file__).resolve().parent.parent
+        catalog = json.loads((base_dir / "step8_ui_catalog.json").read_text(encoding="utf-8"))
+        certs_pool = {
+            c[5:].lower()
+            for c in catalog.get("certs_and_stds_priority", [])
+            if str(c).startswith("cert_")
+        }
+        stds_pool = {
+            c[4:].lower()
+            for c in catalog.get("certs_and_stds_priority", [])
+            if str(c).startswith("std_")
+        }
+        skills_pool = {str(s).lower() for s in catalog.get("skills_supporting", [])}
+
+        tree = ast.parse((base_dir / "app.py").read_text(encoding="utf-8"))
+        preset_calls = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                on_click = next((kw.value for kw in node.keywords if kw.arg == "on_click"), None)
+                args_kw = next((kw.value for kw in node.keywords if kw.arg == "args"), None)
+                if isinstance(on_click, ast.Name) and on_click.id == "_apply_demo_preset" and args_kw is not None:
+                    preset_calls.append(ast.literal_eval(args_kw))
+
+        self.assertGreaterEqual(len(preset_calls), 3, "應至少偵測到 3 組 Demo Preset")
+        for certs, stds, skills in preset_calls:
+            for c in certs:
+                self.assertIn(c.lower(), certs_pool, f"Demo Preset 證照未命中目錄：{c}")
+            for s in stds:
+                self.assertIn(s.lower(), stds_pool, f"Demo Preset 框架未命中目錄：{s}")
+            for sk in skills:
+                self.assertIn(sk.lower(), skills_pool, f"Demo Preset 技能未命中目錄：{sk}")
+
+
 if __name__ == "__main__":
     unittest.main()

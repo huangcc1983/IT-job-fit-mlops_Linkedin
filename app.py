@@ -1,4 +1,5 @@
 import ast
+import hashlib
 import html
 import json
 import os
@@ -23,7 +24,7 @@ RIDGE_METRICS_FILE = os.path.join(BASE_DIR, "step8_ridge_salary_metrics.json")
 CONFUSION_MATRIX_FILE = os.path.join(BASE_DIR, "step7_confusion_matrix.csv")
 PREVALENCE_FILE = os.path.join(BASE_DIR, "step8_family_prevalence.csv")
 ENRICHED_FILE = os.path.join(BASE_DIR, "step8_us_salary_subset.csv.gz")
-SPLIT_MAP_FILE = os.path.join(BASE_DIR, "step8_us_salary_subset.csv.gz")
+SPLIT_MAP_FILE = ENRICHED_FILE  # 雲端輕量化後已將年薪子集與切分資訊整併為單一壓縮檔，保留雙常數相容舊介面
 TAB1_SCRIPT_FILE = os.path.join(BASE_DIR, "tab4_kdd_mlops_script_V3.md")
 ML_MAP_RAW_FILE = os.path.join(BASE_DIR, "step6_ml_algorithm_map_raw.png")
 ML_MAP_ANNOTATED_FILE = os.path.join(BASE_DIR, "step6_ml_algorithm_map_annotated.png")
@@ -1457,70 +1458,6 @@ def _render_top10_ranking_section(
         st.caption("⚠️ 目前已包含樣本數 n < 10 項目，最高／最低年薪可能受極端值影響，解讀請審慎。")
 
 
-def _render_weights_section(sub_w: pd.DataFrame, fam_name: str, show_equation: bool = True) -> None:
-    col_tbl, col_vis = st.columns([1.25, 1.0], gap="large")
-
-    with col_tbl:
-        headers = [
-            ("排名", "(rank)", "18%"),
-            ("特徵", "(feature)", "56%"),
-            ("權重", "(weight)", "26%"),
-        ]
-        colgroup_html = "".join(f'<col style="width:{w};">' for _, _, w in headers)
-        thead_html = "".join(
-            f'<th>{zh}<span class="th-en">{en}</span></th>' for zh, en, _ in headers
-        )
-        body_rows = []
-        for _, r in sub_w.iterrows():
-            rk = int(r["rank"])
-            ft = html.escape(str(r["feature"]))
-            wt = f"{float(r['weight']):.4f}"
-            body_rows.append(
-                f"<tr>"
-                f'<td class="td-center"><strong>{rk}</strong></td>'
-                f'<td class="td-left">{ft}</td>'
-                f'<td class="td-center">{wt}</td>'
-                f"</tr>"
-            )
-        table_html = (
-            f'<div class="custom-table-wrap">'
-            f'<table class="custom-data-table weight-table">'
-            f"<colgroup>{colgroup_html}</colgroup>"
-            f"<thead><tr>{thead_html}</tr></thead>"
-            f"<tbody>{''.join(body_rows)}</tbody>"
-            f"</table></div>"
-        )
-        st.markdown(table_html, unsafe_allow_html=True)
-
-    with col_vis:
-        st.markdown(
-            f'<div class="block-title">權重佔比分布（Top {len(sub_w)} 權重合計 %）</div>',
-            unsafe_allow_html=True,
-        )
-        pos_weights = sub_w["weight"].apply(lambda x: max(float(x), 0.0))
-        total_w = float(pos_weights.sum())
-        with st.container(border=True):
-            for _, r in sub_w.iterrows():
-                ft = html.escape(str(r["feature"]))
-                wt = max(float(r["weight"]), 0.0)
-                share_pct = (wt / total_w * 100.0) if total_w > 0 else 0.0
-                st.markdown(
-                    f"""
-                    <div class="prob-bar-row">
-                        <div class="prob-bar-meta">
-                            <span>#{int(r['rank'])} {ft}</span>
-                            <strong>{share_pct:.1f}%</strong>
-                        </div>
-                        <div class="prob-bar-track">
-                            <div class="prob-bar-fill" style="width: {min(max(share_pct, 0.0), 100.0):.1f}%;"></div>
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-    if show_equation:
-        st.markdown('<div class="block-title" style="margin-top:0.85rem;">線性模型決策方程式結構拆解（前 10 名完整特徵展開）</div>', unsafe_allow_html=True)
-        _render_whiteboard_equation_card(sub_w, fam_name)
 
 
 def _render_dual_dimension_section(
@@ -1640,17 +1577,79 @@ def load_catalog() -> dict:
         return json.load(f)
 
 
+UI_EXTRA_NOISY_SKILLS = {"civil engineering"}
+
+
+def _get_noisy_skill_set() -> set[str]:
+    """讀取與推論目錄一致之跨領域非資訊雜訊詞表。"""
+    noisy = set(UI_EXTRA_NOISY_SKILLS)
+    if os.path.exists(CATALOG_FILE):
+        try:
+            with open(CATALOG_FILE, "r", encoding="utf-8") as f:
+                cat_obj = json.load(f)
+            for item in cat_obj.get("filtered_noisy_skills", []):
+                noisy.add(str(item).strip().lower())
+        except Exception:
+            pass
+    return noisy
+
+
 @st.cache_data
 def load_weights() -> pd.DataFrame:
-    if os.path.exists(WEIGHTS_FILE):
-        return pd.read_csv(WEIGHTS_FILE)
-    return pd.DataFrame()
+    if not os.path.exists(WEIGHTS_FILE):
+        return pd.DataFrame()
+    df_w = pd.read_csv(WEIGHTS_FILE)
+    if df_w.empty or "feature" not in df_w.columns:
+        return df_w
+    noisy_set = _get_noisy_skill_set()
+
+    def _norm_feat(val: object) -> str:
+        s = str(val or "").strip().lower()
+        for pfx in ("skill:", "cert_", "std_"):
+            if s.startswith(pfx):
+                s = s[len(pfx):]
+                break
+        return s.strip()
+
+    mask_clean = ~df_w["feature"].apply(_norm_feat).isin(noisy_set)
+    df_clean = df_w.loc[mask_clean].copy()
+    if "job_family" in df_clean.columns and "weight" in df_clean.columns:
+        df_clean = df_clean.sort_values(
+            ["job_family", "weight"], ascending=[True, False]
+        ).reset_index(drop=True)
+        df_clean["rank"] = df_clean.groupby("job_family").cumcount() + 1
+    return df_clean
 
 @st.cache_data
 def load_cert_weights() -> pd.DataFrame:
     if os.path.exists(TOP_CERT_WEIGHTS_FILE):
         return pd.read_csv(TOP_CERT_WEIGHTS_FILE)
     return pd.DataFrame()
+
+def _get_family_salary_summary(df_sal: pd.DataFrame, fam_name: str) -> dict | None:
+    """從美國有效年薪子集統計表抽取首選職務家族之中位數與樣本數，供 LLM Prompt 參照。"""
+    if df_sal is None or df_sal.empty or not fam_name:
+        return None
+    req_cols = {"job_family", "count", "median_usd"}
+    if not req_cols.issubset(df_sal.columns):
+        return None
+    sub = df_sal[df_sal["job_family"] == fam_name]
+    if sub.empty:
+        return None
+    if "group" in sub.columns:
+        overall = sub[sub["group"].astype(str).str.contains("整體", na=False)]
+        if not overall.empty:
+            sub = overall
+    row = sub.iloc[0]
+    med_val = pd.to_numeric(row.get("median_usd"), errors="coerce")
+    cnt_val = pd.to_numeric(row.get("count"), errors="coerce")
+    if pd.isna(med_val) or pd.isna(cnt_val) or int(cnt_val) <= 0:
+        return None
+    return {
+        "median_usd": float(med_val),
+        "sample_count": int(cnt_val),
+    }
+
 
 @st.cache_data
 def load_salary_stats() -> pd.DataFrame:
@@ -1754,7 +1753,8 @@ def _split_chapter3_before_after_table2(body: str) -> tuple[str, str]:
     return before_t2, from_t2
 
 
-def load_story_steps(script_path: str) -> list[dict]:
+@st.cache_data
+def load_story_steps(script_path: str, file_mtime: float = 0.0) -> list[dict]:
     """讀取並依 '## 【第X章】' 切分頁籤 1 專題決策腳本（共 8 個章節），清除引用標記與多餘分隔線。"""
     if not os.path.exists(script_path):
         return []
@@ -2151,7 +2151,7 @@ with tab1:
     st.markdown('<div class="section-title">專題重大決策、操作定義與模型驗證路徑圖（KDD × MLOps）</div>', unsafe_allow_html=True)
     st.caption("依序檢視從專案定位、134 萬筆資料收斂、特徵轉換、模型選型、封存測試集評估到雙模式 LLM 落地的 8 個核心章節。")
 
-    story_steps = load_story_steps(TAB1_SCRIPT_FILE)
+    story_steps = load_story_steps(TAB1_SCRIPT_FILE, os.path.getmtime(TAB1_SCRIPT_FILE) if os.path.exists(TAB1_SCRIPT_FILE) else 0.0)
 
     if not story_steps:
         st.warning(f"尚未找到腳本檔案：`{TAB1_SCRIPT_FILE}`，請確認檔案已儲存於 `archive/` 資料夾內。")
@@ -2655,9 +2655,9 @@ with tab2:
             width="stretch",
             on_click=_apply_demo_preset,
             args=(
-                ["AWS", "CKA"],
+                ["AWS", "CKA_K8s"],
                 [],
-                ["aws", "kubernetes", "docker", "terraform", "python", "ci/cd", "linux"],
+                ["aws", "kubernetes", "docker", "terraform", "python", "ci/cd pipelines", "linux"],
             ),
         )
     with p_c3:
@@ -2874,7 +2874,7 @@ with tab2:
         if "advice_cache" not in st.session_state:
             st.session_state["advice_cache"] = {}
 
-        key_fingerprint = resolved_api_key[-6:] if resolved_api_key else ""
+        key_fingerprint = hashlib.sha256(resolved_api_key.encode("utf-8")).hexdigest()[:12] if resolved_api_key else ""
         cache_key = (
             tuple(used_certs),
             tuple(used_skills),
@@ -2898,8 +2898,14 @@ with tab2:
                     selected_certs_stds=used_certs,
                     selected_skills=used_skills,
                     rankings=rankings,
-                    top_features_by_family=top_features_by_family,
-                    salary_summary=None,
+                    top_features_by_family={
+                        k: [
+                            it for it in v
+                            if str(it.get('name', it.get('feature', ''))).replace('skill:', '').strip().lower() not in _get_noisy_skill_set()
+                        ]
+                        for k, v in top_features_by_family.items()
+                    },
+                    salary_summary=_get_family_salary_summary(df_salary, best_fam),
                     ui_api_key=ui_api_key,
                     model_name=gemini_model,
                     force_offline=force_offline_mode,
@@ -3009,12 +3015,13 @@ with tab3:
         )
         prev_skills = fam_prev[fam_prev["feature_type"] == "skill"].copy() if not fam_prev.empty else pd.DataFrame()
         sub_w = df_weights[df_weights["job_family"] == chosen_fam].copy()
+        st.caption("註：差異化招牌亮點與決策方程式已同步套用與推論端一致之跨領域非資訊雜訊過濾規則（排除零售／機台／土木等非 IT 詞彙），並依原權重由高至低重新排序。")
         _render_dual_dimension_section(prev_skills, sub_w, is_cert=False)
 
         st.divider()
 
         # --- 三、線性模型決策方程式結構拆解 ---
-        st.markdown('<div class="block-title">三、 線性模型決策方程式結構拆解（前 10 名完整特徵展開）</div>', unsafe_allow_html=True)
+        st.markdown('<div class="block-title">三、 線性模型決策方程式結構拆解（代表性正向高權重特徵展開）</div>', unsafe_allow_html=True)
         _render_whiteboard_equation_card(sub_w, chosen_fam)
 
     st.write("")

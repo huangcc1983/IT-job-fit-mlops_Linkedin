@@ -23,6 +23,20 @@ AVAILABLE_MODELS: List[str] = [
 DEFAULT_FALLBACK_ORDER: List[str] = list(AVAILABLE_MODELS)
 
 
+def _create_genai_client(api_key: str, timeout_sec: float):
+    """建立附帶原生 HTTP 逾時設定之 Gemini Client，避免逾時後底層連線殘留。"""
+    timeout_ms = max(int(timeout_sec * 1000), 1000)
+    if types is not None and hasattr(types, "HttpOptions"):
+        try:
+            return genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(timeout=timeout_ms),
+            )
+        except Exception:
+            pass
+    return genai.Client(api_key=api_key)
+
+
 def resolve_api_key(ui_api_key: str = "") -> Tuple[str, str]:
     """解析 API Key 來源：優先使用手動輸入，其次系統環境變數 GEMINI_API_KEY / GOOGLE_API_KEY。"""
     cleaned_ui = (ui_api_key or "").strip()
@@ -46,7 +60,7 @@ def test_api_key(ui_api_key: str = "", timeout_sec: float = 6.0) -> Tuple[bool, 
         return False, "尚未偵測到金鑰，請先貼上金鑰後點擊「套用並測試金鑰」。"
 
     def _ping():
-        client = genai.Client(api_key=api_key)
+        client = _create_genai_client(api_key, timeout_sec)
         next(iter(client.models.list()), None)
         return True
 
@@ -131,7 +145,7 @@ def _format_prompt(
             salary_text = f"美國有效樣本 {n_cnt:,} 筆，年薪中位數約 ${med:,.0f} USD"
 
     market_guidance = (
-        f"結合市場薪資參考數據（{salary_text}），客觀評估目前條件在市場上的競爭位階。"
+        f"結合美國市場年薪參考數據（{salary_text}；請於內文明確註記此數據僅供美國市場參考、不直接等同台灣薪資），客觀評估目前條件的市場競爭位階。"
         if salary_text != "未提供"
         else f"結合「{top_1_name}」在 IT 職場的招募門檻與資歷分級，客觀評估目前條件偏向概念入門期、轉職過渡期或成熟實戰期。"
     )
@@ -416,7 +430,7 @@ def generate_career_advice(
     model_queue = _build_model_queue(model_name)
 
     try:
-        client = genai.Client(api_key=api_key)
+        client = _create_genai_client(api_key, per_call_timeout_sec)
     except Exception as exc:
         errors_log.append(f"初始化 Gemini Client 失敗：{exc}")
         return _generate_offline_fallback(
