@@ -2784,22 +2784,15 @@ with tab2:
 
         st.divider()
 
-        st.markdown('<div class="section-title">2. 職務家族適配度預測結果（建模母體：72,700 筆）</div>', unsafe_allow_html=True)
+        st.markdown('<div class="section-title">2. 職務家族適配度預測結果</div>', unsafe_allow_html=True)
         st.caption("適配機率由 72,700 筆 IT 職缺建模母體訓練之分類器推論產出。")
 
-        res_left, res_right = st.columns([1.0, 1.15], gap="large")
+        res_left, res_right = st.columns([1.0, 1.55], gap="large")
 
         with res_left:
-            st.markdown(
-                f"""
-                <div class="top-family-card">
-                    <div class="top-family-label">最高適配職務家族(top_job_family)</div>
-                    <div class="top-family-value">{best_fam}</div>
-                    <div class="top-family-prob">預測適配機率(probability)：{best_prob:.1f}%</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+            _render_family_avatar_card(best_fam, best_prob, rankings)
+
+        with res_right:
             df_prob = pd.DataFrame([
                 {
                     "職務家族(job_family)": r["job_family"],
@@ -2807,6 +2800,29 @@ with tab2:
                 }
                 for r in rankings
             ])
+            st.markdown('<div class="block-title">6 大職務家族適配機率分布 (%)</div>', unsafe_allow_html=True)
+            with st.container(border=True):
+                for idx_p, (_, p_row) in enumerate(df_prob.iterrows()):
+                    f_name = html.escape(str(p_row["職務家族(job_family)"]))
+                    p_val = float(p_row["適配機率 (%)(probability)"])
+                    meta_cls = "prob-bar-meta is-top" if idx_p == 0 else "prob-bar-meta"
+                    fill_cls = "prob-bar-fill is-top" if idx_p == 0 else "prob-bar-fill is-secondary"
+                    st.markdown(
+                        f"""
+                        <div class="prob-bar-row">
+                            <div class="{meta_cls}">
+                                <span>{f_name}</span>
+                                <strong>{p_val:.2f}%</strong>
+                            </div>
+                            <div class="prob-bar-track">
+                                <div class="{fill_cls}" style="width: {min(max(p_val, 0.0), 100.0):.2f}%;"></div>
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                st.markdown('<div class="prob-pad-bottom" style="height:0.65rem;"></div>', unsafe_allow_html=True)
+            st.markdown('<div style="height:0.55rem;"></div>', unsafe_allow_html=True)
             _p1 = float(rankings[0]["probability"]) * 100.0 if len(rankings) >= 1 else 0.0
             _p2 = float(rankings[1]["probability"]) * 100.0 if len(rankings) >= 2 else 0.0
             _sec_name = html.escape(str(rankings[1]["job_family"])) if len(rankings) >= 2 else "無"
@@ -2826,7 +2842,6 @@ with tab2:
                 _conf_badge = "雙強接近｜建議並重評估"
                 _conf_color = "#F59E0B"
                 _conf_desc = "前兩大職務家族機率相近，建議同時對照兩者高權重技能與目標 JD。"
-
             st.markdown(
                 f"""
                 <div class="pred-summary-card">
@@ -2851,29 +2866,6 @@ with tab2:
                 """,
                 unsafe_allow_html=True,
             )
-
-        with res_right:
-            st.markdown('<div class="block-title">6 大職務家族適配機率分布 (%)</div>', unsafe_allow_html=True)
-            with st.container(border=True):
-                for idx_p, (_, p_row) in enumerate(df_prob.iterrows()):
-                    f_name = html.escape(str(p_row["職務家族(job_family)"]))
-                    p_val = float(p_row["適配機率 (%)(probability)"])
-                    meta_cls = "prob-bar-meta is-top" if idx_p == 0 else "prob-bar-meta"
-                    fill_cls = "prob-bar-fill is-top" if idx_p == 0 else "prob-bar-fill is-secondary"
-                    st.markdown(
-                        f"""
-                        <div class="prob-bar-row">
-                            <div class="{meta_cls}">
-                                <span>{f_name}</span>
-                                <strong>{p_val:.2f}%</strong>
-                            </div>
-                            <div class="prob-bar-track">
-                                <div class="{fill_cls}" style="width: {min(max(p_val, 0.0), 100.0):.2f}%;"></div>
-                            </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
 
         st.divider()
 
@@ -2939,14 +2931,10 @@ with tab2:
                 with st.expander("檢視完整錯誤紀錄", expanded=False):
                     st.markdown(fb_details)
 
-        av_col, adv_col = st.columns([1.0, 2.35], gap="large")
-        with av_col:
-            _render_family_avatar_card(best_fam, best_prob, rankings)
-        with adv_col:
-            with st.container(border=True):
-                st.markdown('<div class="advice-card-body">', unsafe_allow_html=True)
-                st.markdown(_format_advice_content(advice_res.get("content", ""), is_cloud))
-                st.markdown("</div>", unsafe_allow_html=True)
+        with st.container(border=True):
+            st.markdown('<div class="advice-card-body">', unsafe_allow_html=True)
+            st.markdown(_format_advice_content(advice_res.get("content", ""), is_cloud))
+            st.markdown("</div>", unsafe_allow_html=True)
 
     st.write("")
     _render_glossary_expander(
