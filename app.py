@@ -1,4 +1,5 @@
 import ast
+import hashlib
 import html
 import json
 import os
@@ -7,6 +8,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 from predictor_engine import JobFamilyPredictor
 from llm_advisor import AVAILABLE_MODELS, generate_career_advice, resolve_api_key, test_api_key
@@ -22,12 +24,13 @@ RIDGE_METRICS_FILE = os.path.join(BASE_DIR, "step8_ridge_salary_metrics.json")
 CONFUSION_MATRIX_FILE = os.path.join(BASE_DIR, "step7_confusion_matrix.csv")
 PREVALENCE_FILE = os.path.join(BASE_DIR, "step8_family_prevalence.csv")
 ENRICHED_FILE = os.path.join(BASE_DIR, "step8_us_salary_subset.csv.gz")
-SPLIT_MAP_FILE = os.path.join(BASE_DIR, "step8_us_salary_subset.csv.gz")
+SPLIT_MAP_FILE = ENRICHED_FILE  # 雲端輕量化後已將年薪子集與切分資訊整併為單一壓縮檔，保留雙常數相容舊介面
 TAB1_SCRIPT_FILE = os.path.join(BASE_DIR, "tab4_kdd_mlops_script_V3.md")
 ML_MAP_RAW_FILE = os.path.join(BASE_DIR, "step6_ml_algorithm_map_raw.png")
 ML_MAP_ANNOTATED_FILE = os.path.join(BASE_DIR, "step6_ml_algorithm_map_annotated.png")
 KAGGLE_SOURCE_IMG = os.path.join(BASE_DIR, "kaggle_dataset_source.png")
 GANTT_IMG = os.path.join(BASE_DIR, "step2_project_gantt.png")
+LINKEDIN_IMG = os.path.join(BASE_DIR, "LinkedIn.png")
 
 GEMINI_MODEL_OPTIONS = list(AVAILABLE_MODELS)
 
@@ -39,123 +42,364 @@ st.set_page_config(
 )
 
 st.markdown(
-"""
-<style>
-[data-testid="stMainBlockContainer"],
-.block-container {
-    max-width: 1600px !important;
-    margin-left: auto !important;
-    margin-right: auto !important;
-}
-</style>
-""",
-    unsafe_allow_html=True,
-)
-
-st.markdown(
     """
     <style>
-    html, body, [class*="css"] {
-        font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Segoe UI", sans-serif;
+    :root {
+        --bg-base: #0B1120;
+        --bg-surface: #111C31;
+        --bg-surface-soft: rgba(17, 28, 49, 0.72);
+        --bg-elevated: #1A2742;
+        --border-subtle: rgba(148, 163, 184, 0.16);
+        --border-default: #243452;
+        --primary: #0284C7;
+        --primary-hover: #0EA5E9;
+        --accent-sky: #38BDF8;
+        --accent-emerald: #10B981;
+        --accent-amber: #F59E0B;
+        --accent-indigo: #818CF8;
+        --text-primary: #F1F5F9;
+        --text-secondary: #94A3B8;
+        --radius-sm: 6px;
+        --radius-md: 10px;
+        --radius-lg: 14px;
+        --shadow-card: 0 4px 20px rgba(2, 6, 23, 0.34);
+        --transition-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+        --font-sans: "Inter", "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", "Segoe UI", sans-serif;
+        --font-mono: "JetBrains Mono", Consolas, monospace;
     }
-    .section-title {
-        font-size: 1.42rem;
+
+    [data-testid="stMainBlockContainer"],
+    .block-container {
+        max-width: 1320px !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+    }
+
+    html, body, [class*="css"] {
+        font-family: var(--font-sans);
+    }
+
+    /* ---------- 頁首品牌英雄區 ---------- */
+    .app-hero-header {
+        position: relative;
+        overflow: hidden;
+        padding: 1.3rem 1.55rem 1.2rem 1.55rem;
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--border-default);
+        border-left: 4px solid var(--accent-sky);
+        background:
+            radial-gradient(circle at 92% 18%, rgba(56, 189, 248, 0.14), transparent 42%),
+            radial-gradient(circle at 75% 110%, rgba(16, 185, 129, 0.08), transparent 45%),
+            linear-gradient(135deg, rgba(17, 28, 49, 0.96), rgba(11, 17, 32, 0.96));
+        box-shadow: var(--shadow-card);
+        margin-bottom: 1.0rem;
+    }
+    .app-hero-kicker {
+        font-size: 0.78rem;
         font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--accent-sky);
+        margin-bottom: 0.32rem;
+    }
+    .app-hero-title {
+        font-size: 1.75rem;
+        font-weight: 800;
+        line-height: 1.28;
+        letter-spacing: -0.01em;
+        color: var(--text-primary);
+        margin: 0 0 0.4rem 0;
+    }
+    .app-hero-sub {
+        font-size: 0.94rem;
+        color: var(--text-secondary);
+        line-height: 1.5;
+        margin: 0 0 0.78rem 0;
+    }
+    .app-hero-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+    .app-hero-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.38rem;
+        padding: 0.26rem 0.72rem;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: #CBD5E1;
+        background: rgba(26, 39, 66, 0.82);
+        border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .app-hero-pill .pill-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        display: inline-block;
+    }
+    .pill-dot-sky { background: var(--accent-sky); box-shadow: 0 0 8px rgba(56, 189, 248, 0.7); }
+    .pill-dot-emerald { background: var(--accent-emerald); box-shadow: 0 0 8px rgba(16, 185, 129, 0.65); }
+    .pill-dot-indigo { background: var(--accent-indigo); box-shadow: 0 0 8px rgba(129, 140, 248, 0.65); }
+
+    /* ---------- 頁籤、按鈕、橫向 Radio 微互動 ---------- */
+    [data-testid="stTabs"] [role="tablist"] {
+        gap: 0.35rem;
+        border-bottom: 1px solid var(--border-default);
+        padding-bottom: 0.2rem;
+        margin-bottom: 0.85rem;
+    }
+    [data-testid="stTabs"] [role="tab"] {
+        border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+        padding: 0.55rem 0.95rem;
+        color: var(--text-secondary);
+        font-weight: 600;
+        transition: color var(--transition-fast), background-color var(--transition-fast);
+    }
+    [data-testid="stTabs"] [role="tab"]:hover {
+        color: var(--text-primary);
+        background: rgba(56, 189, 248, 0.08);
+    }
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
+        color: var(--accent-sky);
+        background: rgba(56, 189, 248, 0.10);
+    }
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"] {
+        background-color: var(--accent-sky) !important;
+        height: 3px !important;
+        border-radius: 3px 3px 0 0;
+        box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+    }
+
+    [data-testid="stMain"] .stButton > button {
+        border-radius: var(--radius-sm);
+        font-weight: 600;
+        transition: transform var(--transition-fast), border-color var(--transition-fast),
+                    background-color var(--transition-fast), box-shadow var(--transition-fast);
+    }
+    [data-testid="stMain"] .stButton > button[kind="secondary"] {
+        background: rgba(20, 32, 56, 0.82);
+        border: 1px solid var(--border-default);
+        color: var(--text-primary);
+    }
+    [data-testid="stMain"] .stButton > button[kind="secondary"]:hover {
+        border-color: var(--accent-sky);
+        background: rgba(26, 44, 76, 0.95);
+        transform: translateY(-1px);
+        box-shadow: 0 6px 16px rgba(2, 6, 23, 0.42);
+    }
+    [data-testid="stMain"] .stButton > button[kind="primary"] {
+        background: linear-gradient(135deg, #0284C7, #0369A1);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #FFFFFF;
+        box-shadow: 0 4px 14px rgba(2, 132, 199, 0.30);
+    }
+    [data-testid="stMain"] .stButton > button[kind="primary"]:hover {
+        background: linear-gradient(135deg, #0EA5E9, #0284C7);
+        border-color: #7DD3FC;
+        transform: translateY(-1px);
+        box-shadow: 0 8px 22px rgba(2, 132, 199, 0.45);
+    }
+    [data-testid="stMain"] .stButton > button:active {
+        transform: translateY(0);
+    }
+
+    [data-testid="stMain"] div[data-testid="stRadio"] > label {
+        font-size: 0.86rem;
+        font-weight: 600;
+        color: var(--text-secondary);
+        margin-bottom: 0.35rem;
+    }
+    [data-testid="stMain"] div[data-testid="stRadio"] div[role="radiogroup"] {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        background: rgba(15, 23, 42, 0.55);
+        border: 1px solid var(--border-default);
+        border-radius: var(--radius-md);
+        padding: 0.35rem;
+        width: fit-content;
+        max-width: 100%;
+    }
+    [data-testid="stMain"] div[data-testid="stRadio"] div[role="radiogroup"] > label {
+        margin: 0 !important;
+        padding: 0.4rem 0.85rem !important;
+        border-radius: var(--radius-sm);
+        border: 1px solid transparent;
+        background: transparent;
+        cursor: pointer;
+        transition: background-color var(--transition-fast), border-color var(--transition-fast);
+    }
+    [data-testid="stMain"] div[data-testid="stRadio"] div[role="radiogroup"] > label:hover {
+        background: rgba(56, 189, 248, 0.09);
+        border-color: rgba(56, 189, 248, 0.25);
+    }
+    [data-testid="stMain"] div[data-testid="stRadio"] div[role="radiogroup"] > label:has(input:checked) {
+        background: rgba(2, 132, 199, 0.22);
+        border-color: rgba(56, 189, 248, 0.55);
+        box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.16);
+    }
+    [data-testid="stMain"] div[data-testid="stRadio"] div[role="radiogroup"] > label:has(input:checked) p {
+        color: #E0F2FE !important;
+        font-weight: 600;
+    }
+
+    [data-testid="stMain"] div[data-testid="stVerticalBlockBorderWrapper"] {
+        background: var(--bg-surface-soft);
+        border-color: var(--border-default) !important;
+        border-radius: var(--radius-md);
+        box-shadow: var(--shadow-card);
+    }
+    [data-testid="stMain"] div[data-testid="stMetric"] {
+        background: linear-gradient(160deg, rgba(20, 32, 56, 0.88), rgba(15, 23, 42, 0.78));
+        border: 1px solid var(--border-default);
+        border-radius: var(--radius-md);
+        padding: 0.75rem 0.95rem;
+        font-variant-numeric: tabular-nums;
+        transition: border-color var(--transition-fast);
+    }
+    [data-testid="stMain"] div[data-testid="stMetric"]:hover {
+        border-color: rgba(56, 189, 248, 0.42);
+    }
+    [data-testid="stExpander"] {
+        border-radius: var(--radius-md) !important;
+        border-color: var(--border-default) !important;
+        background: rgba(17, 28, 49, 0.55);
+        transition: border-color var(--transition-fast);
+    }
+    [data-testid="stExpander"]:hover {
+        border-color: rgba(56, 189, 248, 0.36) !important;
+    }
+
+    /* ---------- 標題與章節卡片 ---------- */
+    .section-title {
+        font-size: 1.34rem;
+        font-weight: 750;
         letter-spacing: 0.01em;
-        margin-top: 0.35rem;
-        margin-bottom: 0.65rem;
+        color: var(--text-primary);
+        margin-top: 0.45rem;
+        margin-bottom: 0.55rem;
         line-height: 1.35;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .section-title::before {
+        content: "";
+        display: inline-block;
+        width: 4px;
+        height: 1.15rem;
+        border-radius: 999px;
+        background: linear-gradient(180deg, var(--accent-sky), var(--primary));
+        flex-shrink: 0;
     }
     .block-title {
-        font-size: 1.08rem;
-        font-weight: 600;
-        margin-top: 0.25rem;
+        font-size: 1.05rem;
+        font-weight: 700;
+        color: #E2E8F0;
+        margin-top: 0.3rem;
         margin-bottom: 0.45rem;
-        line-height: 1.35;
+        line-height: 1.38;
     }
     .chapter-hero-banner {
-        padding: 0.9rem 1.15rem;
-        border-radius: 0.55rem;
-        border-left: 5px solid #38BDF8;
-        background: linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(30, 41, 59, 0.35));
-        margin-bottom: 0.95rem;
+        padding: 1.0rem 1.25rem;
+        border-radius: var(--radius-md);
+        border: 1px solid rgba(56, 189, 248, 0.26);
+        border-left: 4px solid var(--accent-sky);
+        background: linear-gradient(135deg, rgba(56, 189, 248, 0.13), rgba(26, 39, 66, 0.55));
+        margin-bottom: 1.05rem;
     }
     .chapter-hero-kicker {
-        font-size: 0.82rem;
+        font-size: 0.8rem;
         font-weight: 700;
-        color: #38BDF8;
-        letter-spacing: 0.04em;
-        margin-bottom: 0.2rem;
+        color: var(--accent-sky);
+        letter-spacing: 0.05em;
+        margin-bottom: 0.22rem;
     }
     .chapter-hero-heading {
-        font-size: 1.32rem;
+        font-size: 1.3rem;
         font-weight: 800;
+        color: var(--text-primary);
         line-height: 1.35;
     }
     .story-section-card {
-        padding: 0.95rem 1.15rem;
-        border-radius: 0.5rem;
-        border: 1px solid rgba(148, 163, 184, 0.22);
-        background: rgba(148, 163, 184, 0.05);
-        margin-bottom: 0.85rem;
+        padding: 0.72rem 1.02rem;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-subtle);
+        background: rgba(26, 39, 66, 0.46);
+        margin-top: 0.85rem;
+        margin-bottom: 0.65rem;
     }
     .story-section-card.accent-blue {
-        border-left: 4px solid #38BDF8;
-        background: rgba(56, 189, 248, 0.06);
+        border-left: 4px solid var(--accent-sky);
+        background: linear-gradient(90deg, rgba(56, 189, 248, 0.12), rgba(26, 39, 66, 0.38));
     }
     .story-section-card.accent-teal {
-        border-left: 4px solid #10B981;
-        background: rgba(16, 185, 129, 0.06);
+        border-left: 4px solid var(--accent-emerald);
+        background: linear-gradient(90deg, rgba(16, 185, 129, 0.12), rgba(26, 39, 66, 0.38));
     }
     .story-section-card.accent-amber {
-        border-left: 4px solid #F59E0B;
-        background: rgba(245, 158, 11, 0.06);
+        border-left: 4px solid var(--accent-amber);
+        background: linear-gradient(90deg, rgba(245, 158, 11, 0.12), rgba(26, 39, 66, 0.38));
     }
     .story-sub-heading {
-        font-size: 1.08rem;
+        font-size: 1.05rem;
         font-weight: 700;
-        margin-bottom: 0.5rem;
+        color: var(--text-primary);
+        margin-bottom: 0;
         line-height: 1.4;
     }
-    /* 14 欄跨表範例表：縮減前兩欄寬度、放大實際內容欄並允許自動換行 */
+
+    /* ---------- 14 欄跨表範例表（比照純 Markdown 表 1 格式與底色） ---------- */
+    .sample-14col-wrap {
+        width: 100%;
+        overflow-x: auto;
+        margin-top: 0.35rem;
+        margin-bottom: 0.85rem;
+    }
     .sample-14col-table {
         width: 100%;
+        min-width: 640px;
         border-collapse: collapse;
         table-layout: fixed;
+        background: transparent;
         font-variant-numeric: tabular-nums;
     }
     .sample-14col-table thead th {
-        background: rgba(148, 163, 184, 0.14);
+        background: #16223A;
+        color: #E2E8F0;
         text-align: left;
         vertical-align: middle;
-        padding: 0.58rem 0.65rem;
-        font-size: 0.88rem;
+        padding: 9px 12px;
+        font-size: 0.92rem;
         font-weight: 700;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.28);
+        border: 1px solid var(--border-subtle);
     }
     .sample-14col-table tbody td {
-        padding: 0.55rem 0.65rem;
-        font-size: 0.91rem;
-        line-height: 1.48;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+        background: transparent;
+        color: #E2E8F0;
+        padding: 9px 12px;
+        font-size: 0.92rem;
+        line-height: 1.58;
+        border: 1px solid var(--border-subtle);
         vertical-align: top;
         white-space: normal;
         word-break: break-word;
         overflow-wrap: anywhere;
     }
-    .sample-14col-table tbody tr:last-child td {
-        border-bottom: none;
-    }
     .sample-14col-table tbody tr:hover {
-        background: rgba(148, 163, 184, 0.06);
+        background: rgba(56, 189, 248, 0.05);
     }
-    /* 資料收斂漏斗圖（左 Stage 節點＋箭頭、右完整詳細轉換說明） */
+
+    /* ---------- 資料收斂漏斗圖 ---------- */
     .funnel-step-row {
         display: flex;
         flex-wrap: wrap;
         gap: 1.15rem;
         align-items: stretch;
-        margin-bottom: 0.25rem;
+        margin-bottom: 0.35rem;
     }
     .funnel-node-col {
         flex: 0 0 320px;
@@ -166,469 +410,504 @@ st.markdown(
     }
     .funnel-node-box {
         width: 100%;
-        padding: 0.9rem 1.05rem;
-        border-radius: 0.55rem;
-        border: 1.5px solid #38BDF8;
-        background: linear-gradient(160deg, rgba(15, 23, 42, 0.92), rgba(30, 58, 138, 0.35));
+        padding: 0.95rem 1.1rem;
+        border-radius: var(--radius-md);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        background: linear-gradient(155deg, rgba(17, 28, 49, 0.96), rgba(14, 58, 96, 0.42));
         text-align: center;
-        box-shadow: 0 4px 12px rgba(2, 6, 23, 0.25);
+        box-shadow: var(--shadow-card);
+        transition: border-color var(--transition-fast), transform var(--transition-fast);
     }
+    .funnel-node-box:hover { border-color: var(--accent-sky); transform: translateY(-1px); }
     .funnel-node-box.final-stage {
-        border-color: #10B981;
-        background: linear-gradient(160deg, rgba(6, 78, 59, 0.55), rgba(15, 23, 42, 0.92));
+        border-color: rgba(16, 185, 129, 0.65);
+        background: linear-gradient(155deg, rgba(6, 78, 59, 0.48), rgba(17, 28, 49, 0.96));
     }
-    .funnel-stage-tag {
-        font-size: 0.96rem;
-        font-weight: 800;
-        color: #7DD3FC;
-        margin-bottom: 0.25rem;
-    }
-    .funnel-node-box.final-stage .funnel-stage-tag {
-        color: #6EE7B7;
-    }
-    .funnel-stage-count {
-        font-size: 1.18rem;
-        font-weight: 800;
-        font-variant-numeric: tabular-nums;
-        margin-bottom: 0.22rem;
-    }
-    .funnel-stage-sub {
-        font-size: 0.85rem;
-        opacity: 0.88;
-        line-height: 1.35;
-    }
-    .funnel-arrow-down {
-        font-size: 1.25rem;
-        font-weight: 800;
-        color: #38BDF8;
-        line-height: 1.15;
-        padding: 0.22rem 0;
-        user-select: none;
-    }
+    .funnel-stage-tag { font-size: 0.94rem; font-weight: 800; color: #7DD3FC; margin-bottom: 0.28rem; }
+    .funnel-node-box.final-stage .funnel-stage-tag { color: #6EE7B7; }
+    .funnel-stage-count { font-size: 1.14rem; font-weight: 800; color: var(--text-primary); font-variant-numeric: tabular-nums; margin-bottom: 0.24rem; }
+    .funnel-stage-sub { font-size: 0.84rem; color: var(--text-secondary); line-height: 1.38; }
+    .funnel-arrow-down { font-size: 1.15rem; font-weight: 800; color: var(--accent-sky); line-height: 1.15; padding: 0.24rem 0; user-select: none; }
     .funnel-detail-col {
         flex: 1 1 420px;
-        padding: 0.85rem 1.1rem;
-        border-radius: 0.5rem;
+        padding: 0.9rem 1.15rem;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border-subtle);
         border-left: 3px solid rgba(56, 189, 248, 0.65);
-        background: rgba(148, 163, 184, 0.06);
+        background: rgba(17, 28, 49, 0.65);
         display: flex;
         flex-direction: column;
         justify-content: center;
     }
-    .funnel-detail-col.final-detail {
-        border-left-color: #10B981;
-    }
-    .funnel-detail-badge {
-        display: inline-block;
-        font-size: 0.82rem;
-        font-weight: 700;
-        color: #FBBF24;
-        margin-bottom: 0.35rem;
-    }
-    .funnel-detail-col.final-detail .funnel-detail-badge {
-        color: #34D399;
-    }
-    .funnel-detail-list {
-        margin: 0;
-        padding-left: 1.15rem;
-        font-size: 0.93rem;
-        line-height: 1.58;
-    }
-    .funnel-detail-list li {
-        margin-bottom: 0.28rem;
-    }
-    /* 白板拆解風格線性方程式圖卡 */
+    .funnel-detail-col.final-detail { border-left-color: var(--accent-emerald); background: rgba(16, 185, 129, 0.06); }
+    .funnel-detail-badge { display: inline-block; font-size: 0.82rem; font-weight: 700; color: #FBBF24; margin-bottom: 0.38rem; }
+    .funnel-detail-col.final-detail .funnel-detail-badge { color: #34D399; }
+    .funnel-detail-list { margin: 0; padding-left: 1.15rem; font-size: 0.92rem; line-height: 1.62; color: #CBD5E1; }
+    .funnel-detail-list li { margin-bottom: 0.3rem; }
+
+    /* ---------- 白板拆解線性方程式圖卡 ---------- */
     .eq-board-card {
-        padding: 1.1rem 1.25rem;
-        border-radius: 0.6rem;
-        border: 1px solid rgba(56, 189, 248, 0.38);
-        background: rgba(15, 23, 42, 0.55);
+        padding: 1.15rem 1.3rem;
+        border-radius: var(--radius-md);
+        border: 1px solid rgba(56, 189, 248, 0.32);
+        background: linear-gradient(160deg, rgba(17, 28, 49, 0.9), rgba(11, 17, 32, 0.9));
+        box-shadow: var(--shadow-card);
         margin-top: 0.55rem;
         margin-bottom: 0.75rem;
     }
-    .eq-legend-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.65rem;
-        margin-bottom: 0.85rem;
-        font-size: 0.85rem;
-    }
-    .eq-pill {
-        padding: 0.25rem 0.65rem;
-        border-radius: 0.35rem;
-        font-weight: 700;
-    }
-    .eq-pill-y { background: rgba(244, 63, 94, 0.18); border: 1px solid rgba(244, 63, 94, 0.5); color: #FDA4AF; }
-    .eq-pill-f { background: rgba(168, 85, 247, 0.18); border: 1px solid rgba(168, 85, 247, 0.5); color: #D8B4FE; }
-    .eq-pill-w { background: rgba(245, 158, 11, 0.18); border: 1px solid rgba(245, 158, 11, 0.5); color: #FCD34D; }
-    .eq-pill-x { background: rgba(56, 189, 248, 0.18); border: 1px solid rgba(56, 189, 248, 0.5); color: #7DD3FC; }
-    .eq-pill-b { background: rgba(16, 185, 129, 0.18); border: 1px solid rgba(16, 185, 129, 0.5); color: #6EE7B7; }
+    .eq-legend-row { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-bottom: 0.85rem; font-size: 0.83rem; }
+    .eq-pill { padding: 0.24rem 0.65rem; border-radius: 999px; font-weight: 700; }
+    .eq-pill-y { background: rgba(244, 63, 94, 0.16); border: 1px solid rgba(244, 63, 94, 0.45); color: #FDA4AF; }
+    .eq-pill-f { background: rgba(168, 85, 247, 0.16); border: 1px solid rgba(168, 85, 247, 0.45); color: #D8B4FE; }
+    .eq-pill-w { background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.45); color: #FCD34D; }
+    .eq-pill-x { background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.45); color: #7DD3FC; }
+    .eq-pill-b { background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.45); color: #6EE7B7; }
     .eq-formula-header {
-        font-size: 1.02rem;
+        font-size: 1.0rem;
         font-weight: 700;
-        padding: 0.55rem 0.8rem;
-        border-radius: 0.4rem;
-        background: rgba(148, 163, 184, 0.1);
-        margin-bottom: 0.75rem;
-        line-height: 1.5;
+        font-family: var(--font-mono);
+        padding: 0.62rem 0.9rem;
+        border-radius: var(--radius-sm);
+        background: rgba(26, 39, 66, 0.75);
+        border: 1px solid var(--border-subtle);
+        margin-bottom: 0.8rem;
+        line-height: 1.55;
     }
-    .eq-terms-flow {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        align-items: center;
-    }
+    .eq-terms-flow { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
     .eq-term-chip {
         display: inline-flex;
         align-items: center;
         gap: 0.3rem;
-        padding: 0.35rem 0.6rem;
-        border-radius: 0.4rem;
-        background: rgba(30, 41, 59, 0.85);
-        border: 1px solid rgba(148, 163, 184, 0.28);
-        font-size: 0.9rem;
+        padding: 0.36rem 0.65rem;
+        border-radius: var(--radius-sm);
+        background: rgba(26, 39, 66, 0.88);
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        font-size: 0.88rem;
         font-variant-numeric: tabular-nums;
+        transition: border-color var(--transition-fast);
     }
-    .eq-w-val {
-        font-weight: 800;
-        color: #FCD34D;
-    }
-    .eq-x-name {
-        font-weight: 600;
-        color: #7DD3FC;
-    }
-    .eq-plus {
-        font-weight: 800;
-        opacity: 0.75;
-        font-size: 0.95rem;
-    }
-    .cert-header-box {
-        background: rgba(59, 130, 246, 0.14);
-        border-left: 4px solid #3B82F6;
-        padding: 0.45rem 0.75rem;
-        border-radius: 0.35rem;
-        margin-bottom: 0.4rem;
-        font-weight: 600;
-        font-size: 0.96rem;
-    }
-    .std-header-box {
-        background: rgba(245, 158, 11, 0.14);
-        border-left: 4px solid #F59E0B;
-        padding: 0.45rem 0.75rem;
-        border-radius: 0.35rem;
-        margin-bottom: 0.4rem;
-        font-weight: 600;
-        font-size: 0.96rem;
-    }
-    .skill-header-box {
-        background: rgba(16, 185, 129, 0.12);
-        border-left: 4px solid #10B981;
-        padding: 0.45rem 0.75rem;
-        border-radius: 0.35rem;
-        margin-bottom: 0.4rem;
-        font-weight: 600;
-        font-size: 0.96rem;
-    }
-    .top-family-card {
-        padding: 1.05rem 1.2rem;
-        border-radius: 0.55rem;
-        border: 1px solid rgba(56, 189, 248, 0.45);
-        background: rgba(56, 189, 248, 0.08);
-        margin-bottom: 0.85rem;
-    }
-    .top-family-label {
-        font-size: 0.85rem;
-        opacity: 0.85;
-        margin-bottom: 0.25rem;
-    }
-    .top-family-value {
-        font-size: 1.26rem;
+    .eq-term-chip:hover { border-color: rgba(56, 189, 248, 0.5); }
+    .eq-w-val { font-weight: 800; color: #FCD34D; }
+    .eq-x-name { font-weight: 600; color: #7DD3FC; }
+    .eq-plus { font-weight: 800; opacity: 0.75; font-size: 0.92rem; }
+
+    /* ---------- 分類標頭色條與主卡 ---------- */
+    .cert-header-box, .std-header-box, .skill-header-box {
+        padding: 0.52rem 0.82rem;
+        border-radius: var(--radius-sm);
+        margin-bottom: 0.55rem;
         font-weight: 700;
-        line-height: 1.35;
+        font-size: 0.94rem;
+        color: var(--text-primary);
+        border: 1px solid var(--border-subtle);
     }
-    .top-family-prob {
-        font-size: 0.96rem;
-        font-weight: 600;
-        margin-top: 0.3rem;
-        font-variant-numeric: tabular-nums;
-    }
-    .boundary-banner {
-        padding: 0.75rem 1rem;
-        border-radius: 0.45rem;
-        border-left: 4px solid #64748B;
-        background: rgba(148, 163, 184, 0.08);
-        font-size: 0.92rem;
-        line-height: 1.55;
+    .cert-header-box { background: linear-gradient(90deg, rgba(56, 189, 248, 0.16), rgba(26, 39, 66, 0.4)); border-left: 4px solid var(--accent-sky); }
+    .std-header-box { background: linear-gradient(90deg, rgba(245, 158, 11, 0.16), rgba(26, 39, 66, 0.4)); border-left: 4px solid var(--accent-amber); }
+    .skill-header-box { background: linear-gradient(90deg, rgba(16, 185, 129, 0.16), rgba(26, 39, 66, 0.4)); border-left: 4px solid var(--accent-emerald); }
+
+    .top-family-card {
+        padding: 1.15rem 1.3rem;
+        border-radius: var(--radius-md);
+        border: 1px solid rgba(56, 189, 248, 0.48);
+        background:
+            radial-gradient(circle at 95% 15%, rgba(56, 189, 248, 0.18), transparent 48%),
+            linear-gradient(145deg, rgba(14, 58, 96, 0.42), rgba(17, 28, 49, 0.94));
+        box-shadow: var(--shadow-card);
         margin-bottom: 0.85rem;
     }
-    .prob-bar-row {
-        margin-bottom: 0.72rem;
+    .top-family-label { font-size: 0.82rem; font-weight: 600; color: #7DD3FC; letter-spacing: 0.03em; margin-bottom: 0.3rem; }
+    .top-family-value { font-size: 1.36rem; font-weight: 800; color: var(--text-primary); line-height: 1.32; }
+    .top-family-prob { font-size: 0.98rem; font-weight: 700; color: #38BDF8; margin-top: 0.38rem; font-variant-numeric: tabular-nums; }
+
+    .pred-summary-card {
+        margin-top: 0.2rem;
+        padding: 1.05rem 1.2rem;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border-default);
+        background: linear-gradient(160deg, rgba(17, 28, 49, 0.92), rgba(15, 23, 42, 0.82));
+        box-shadow: var(--shadow-card);
     }
-    .prob-bar-row:last-child {
-        margin-bottom: 0.15rem;
+    .pred-summary-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.8rem; }
+    .pred-summary-title { font-size: 0.98rem; font-weight: 700; color: var(--text-primary); }
+    .pred-conf-pill { font-size: 0.78rem; font-weight: 700; padding: 0.22rem 0.68rem; border-radius: 999px; background: rgba(11, 17, 32, 0.8); white-space: nowrap; }
+    .pred-summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.72rem; margin-bottom: 0.8rem; font-variant-numeric: tabular-nums; }
+    .pred-kpi-tile { padding: 0.72rem 0.88rem; border-radius: var(--radius-sm); background: rgba(26, 39, 66, 0.65); border: 1px solid var(--border-subtle); }
+    .pred-kpi-label { font-size: 0.78rem; color: var(--text-secondary); }
+    .pred-kpi-value { font-size: 1.24rem; font-weight: 800; margin-top: 0.16rem; }
+    .pred-kpi-sub { font-size: 0.78rem; color: #CBD5E1; margin-top: 0.16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pred-summary-desc { font-size: 0.87rem; color: #CBD5E1; line-height: 1.56; }
+
+    .boundary-banner {
+        padding: 0.88rem 1.15rem;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border-default);
+        border-left: 4px solid var(--accent-sky);
+        background: linear-gradient(135deg, rgba(17, 28, 49, 0.9), rgba(26, 39, 66, 0.55));
+        font-size: 0.91rem;
+        line-height: 1.62;
+        color: #CBD5E1;
+        margin-bottom: 0.95rem;
+        box-shadow: 0 2px 12px rgba(2, 6, 23, 0.25);
     }
-    .prob-bar-meta {
-        display: flex;
-        justify-content: space-between;
-        font-size: 0.92rem;
-        margin-bottom: 0.25rem;
-        font-variant-numeric: tabular-nums;
-    }
-    .prob-bar-track {
-        width: 100%;
-        height: 0.62rem;
-        border-radius: 999px;
-        background: rgba(148, 163, 184, 0.18);
-        overflow: hidden;
-    }
-    .prob-bar-fill {
-        height: 100%;
-        border-radius: 999px;
-        background: #38BDF8;
-    }
-    .advice-card-body h3,
-    .advice-card-body h4 {
-        font-size: 1.22rem !important;
-        font-weight: 700 !important;
-        margin-top: 1.0rem !important;
+
+    /* ---------- 機率條與 AI 建議卡 ---------- */
+    .prob-bar-row { margin-bottom: 0.78rem; }
+    .prob-bar-row:last-child { margin-bottom: 0.15rem; }
+    .prob-bar-meta { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.92rem; margin-bottom: 0.28rem; color: #CBD5E1; font-variant-numeric: tabular-nums; }
+    .prob-bar-meta.is-top { color: var(--text-primary); font-weight: 700; }
+    .prob-bar-meta.is-top strong { color: var(--accent-sky); }
+    .prob-bar-track { width: 100%; height: 0.62rem; border-radius: 999px; background: rgba(148, 163, 184, 0.14); overflow: hidden; }
+    .prob-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0284C7, #38BDF8); transition: width 320ms ease; }
+    .prob-bar-fill.is-top { background: linear-gradient(90deg, #0284C7, #38BDF8, #7DD3FC); box-shadow: 0 0 12px rgba(56, 189, 248, 0.45); }
+    .prob-bar-fill.is-secondary { background: linear-gradient(90deg, #334155, #64748B); }
+
+    .advice-card-body h3, .advice-card-body h4 {
+        font-size: 1.18rem !important;
+        font-weight: 750 !important;
+        margin-top: 1.05rem !important;
         margin-bottom: 0.55rem !important;
+        padding-bottom: 0.35rem;
+        border-bottom: 1px solid var(--border-subtle);
         line-height: 1.4 !important;
-        color: #E2E8F0 !important;
+        color: #E0F2FE !important;
     }
-    .advice-card-body h3:first-child,
-    .advice-card-body h4:first-child {
-        margin-top: 0.1rem !important;
-    }
-    .advice-card-body p,
-    .advice-card-body li {
-        font-size: 0.96rem !important;
-        line-height: 1.65 !important;
-    }
-    .advice-card-body ul {
-        margin-top: 0.2rem !important;
-        margin-bottom: 0.85rem !important;
-    }
-    .advice-card-body li {
-        margin-bottom: 0.35rem !important;
-    }
+    .advice-card-body p, .advice-card-body li { font-size: 0.96rem !important; line-height: 1.72 !important; color: #E2E8F0; }
+
+    /* ---------- 資料表統一樣式（含窄視窗捲動保護） ---------- */
     .custom-table-wrap {
         width: 100%;
-        border: 1px solid rgba(148, 163, 184, 0.28);
-        border-radius: 0.5rem;
-        overflow: hidden;
+        border: 1px solid var(--border-default);
+        border-radius: var(--radius-md);
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        background: rgba(17, 28, 49, 0.72);
+        box-shadow: var(--shadow-card);
         margin-top: 0.35rem;
-        margin-bottom: 0.5rem;
+        margin-bottom: 0.6rem;
     }
-    .custom-data-table {
-        width: 100%;
-        border-collapse: collapse;
-        table-layout: fixed;
-        font-variant-numeric: tabular-nums;
-    }
+    .custom-data-table { width: 100%; min-width: 620px; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
     .custom-data-table thead th {
-        background: rgba(148, 163, 184, 0.14);
+        background: #16223A;
+        color: #E2E8F0;
         text-align: center;
         vertical-align: middle;
-        padding: 0.62rem 0.35rem;
-        font-size: 0.88rem;
+        padding: 0.68rem 0.4rem;
+        font-size: 0.87rem;
         font-weight: 700;
         line-height: 1.3;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.28);
+        border-bottom: 1px solid var(--border-default);
         word-break: keep-all;
     }
-    .custom-data-table thead th .th-en {
-        display: block;
-        font-size: 0.78rem;
-        font-weight: 500;
-        opacity: 0.85;
-        margin-top: 0.12rem;
-    }
-    .custom-data-table tbody td {
-        padding: 0.58rem 0.45rem;
-        font-size: 0.92rem;
-        line-height: 1.35;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.15);
-        vertical-align: middle;
-    }
-    .custom-data-table tbody tr:last-child td {
-        border-bottom: none;
-    }
-    .custom-data-table tbody tr:hover {
-        background: rgba(148, 163, 184, 0.06);
-    }
-    .td-left {
-        text-align: left;
-        padding-left: 0.75rem !important;
-    }
-    .td-center {
-        text-align: center;
-    }
-    .td-right {
-        text-align: right;
-        padding-right: 0.75rem !important;
-    }
-    .weight-table thead th {
-        padding: 0.7rem 0.5rem;
-        font-size: 0.94rem;
-    }
-    .weight-table tbody td {
-        padding: 0.68rem 0.6rem;
-        font-size: 0.98rem;
-    }
+    .custom-data-table thead th .th-en { display: block; font-size: 0.76rem; font-weight: 500; color: var(--text-secondary); margin-top: 0.12rem; }
+    .custom-data-table tbody td { padding: 0.62rem 0.5rem; font-size: 0.92rem; line-height: 1.38; color: #E2E8F0; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+    .custom-data-table tbody tr:nth-child(even) { background: rgba(148, 163, 184, 0.025); }
+    .custom-data-table tbody tr:last-child td { border-bottom: none; }
+    .custom-data-table tbody tr:hover { background: rgba(56, 189, 248, 0.08); }
+    .td-left { text-align: left; padding-left: 0.8rem !important; }
+    .td-center { text-align: center; }
+    .td-right { text-align: right; padding-right: 0.8rem !important; }
+    .weight-table { min-width: 360px; }
+    .weight-table thead th { padding: 0.7rem 0.5rem; font-size: 0.92rem; }
+    .weight-table tbody td { padding: 0.68rem 0.6rem; font-size: 0.96rem; }
+
+    /* ---------- Tab 4 單一項目年薪分佈卡 ---------- */
     .sample-hero-box {
         height: 100%;
-        min-height: 292px;
-        border-radius: 0.6rem;
-        border: 1px solid rgba(99, 102, 241, 0.45);
-        background: linear-gradient(145deg, rgba(99, 102, 241, 0.16), rgba(59, 130, 246, 0.08));
+        min-height: 298px;
+        border-radius: var(--radius-md);
+        border: 1px solid rgba(129, 140, 248, 0.42);
+        background:
+            radial-gradient(circle at 50% 0%, rgba(129, 140, 248, 0.18), transparent 60%),
+            linear-gradient(155deg, rgba(30, 41, 82, 0.55), rgba(17, 28, 49, 0.92));
+        box-shadow: var(--shadow-card);
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         text-align: center;
-        padding: 1.4rem 1.1rem;
+        padding: 1.45rem 1.15rem;
     }
-    .sample-hero-title {
-        font-size: 1.05rem;
-        font-weight: 600;
-        opacity: 0.9;
-        margin-bottom: 0.45rem;
-    }
-    .sample-hero-value {
-        font-size: 3.1rem;
-        font-weight: 800;
-        line-height: 1.1;
-        letter-spacing: -0.02em;
-        font-variant-numeric: tabular-nums;
-        margin-bottom: 0.65rem;
-    }
-    .sample-hero-badge {
-        display: inline-block;
-        padding: 0.28rem 0.75rem;
-        border-radius: 999px;
-        font-size: 0.84rem;
-        font-weight: 600;
-        background: rgba(99, 102, 241, 0.22);
-        border: 1px solid rgba(129, 140, 248, 0.4);
-    }
-    .salary-pill-list {
-        display: flex;
-        flex-direction: column;
-        gap: 0.52rem;
-    }
+    .sample-hero-title { font-size: 0.98rem; font-weight: 600; color: #CBD5E1; margin-bottom: 0.45rem; }
+    .sample-hero-value { font-size: 3.1rem; font-weight: 800; color: var(--text-primary); line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin-bottom: 0.7rem; }
+    .sample-hero-badge { display: inline-block; padding: 0.3rem 0.82rem; border-radius: 999px; font-size: 0.83rem; font-weight: 600; color: #E0E7FF; background: rgba(99, 102, 241, 0.24); border: 1px solid rgba(129, 140, 248, 0.45); }
+    .salary-pill-list { display: flex; flex-direction: column; gap: 0.54rem; }
     .salary-pill-card {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 0.68rem 1.05rem;
-        border-radius: 0.5rem;
-        border: 1px solid rgba(16, 185, 129, 0.38);
-        background: linear-gradient(145deg, rgba(16, 185, 129, 0.13), rgba(20, 184, 166, 0.06));
+        padding: 0.72rem 1.1rem;
+        border-radius: var(--radius-md);
+        border: 1px solid rgba(16, 185, 129, 0.28);
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.09), rgba(17, 28, 49, 0.86));
         font-variant-numeric: tabular-nums;
+        transition: border-color var(--transition-fast), transform var(--transition-fast);
     }
-    .salary-pill-label {
-        font-size: 0.96rem;
-        font-weight: 600;
+    .salary-pill-card:hover { border-color: rgba(16, 185, 129, 0.58); transform: translateX(2px); }
+    .salary-pill-card.is-median {
+        border-color: rgba(52, 211, 153, 0.65);
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.20), rgba(17, 28, 49, 0.92));
+        box-shadow: 0 4px 16px rgba(16, 185, 129, 0.14);
     }
-    .salary-pill-en {
-        font-size: 0.82rem;
-        opacity: 0.82;
-        margin-left: 0.35rem;
-        font-weight: 400;
-    }
-    .salary-pill-val {
-        font-size: 1.16rem;
-        font-weight: 700;
-    }
-    div[data-testid="InputInstructions"] {
-        display: none !important;
-    }
-    input[type="password"]::-ms-reveal,
-    input[type="password"]::-ms-clear {
-        display: none !important;
-    }
+    .salary-pill-label { font-size: 0.95rem; font-weight: 600; color: var(--text-primary); }
+    .salary-pill-en { font-size: 0.8rem; color: var(--text-secondary); margin-left: 0.35rem; font-weight: 400; }
+    .salary-pill-val { font-size: 1.15rem; font-weight: 750; color: #6EE7B7; }
+
+    /* ---------- 輸入框、Markdown 表格與 Tab 3 雙維度同步表 ---------- */
+    div[data-testid="InputInstructions"] { display: none !important; }
+    input[type="password"]::-ms-reveal, input[type="password"]::-ms-clear { display: none !important; }
     div[data-testid="stMarkdownContainer"] table:not(.custom-data-table):not(.sample-14col-table):not(.dual-sync-table) {
         display: table;
         width: 100%;
         table-layout: auto;
         border-collapse: collapse;
+        background: transparent;
+        font-variant-numeric: tabular-nums;
+        margin-top: 0.35rem;
+        margin-bottom: 0.85rem;
     }
     div[data-testid="stMarkdownContainer"] table:not(.custom-data-table):not(.sample-14col-table):not(.dual-sync-table) th {
         white-space: nowrap;
-        padding: 8px 12px;
+        padding: 9px 12px;
+        background: #16223A;
+        color: #E2E8F0;
+        font-size: 0.92rem;
+        font-weight: 700;
+        text-align: left;
+        border: 1px solid var(--border-subtle);
     }
     div[data-testid="stMarkdownContainer"] table:not(.custom-data-table):not(.sample-14col-table):not(.dual-sync-table) td {
+        background: transparent;
+        color: #E2E8F0;
+        font-size: 0.92rem;
         white-space: normal;
         word-break: break-word;
         overflow-wrap: anywhere;
         vertical-align: top;
-        padding: 8px 12px;
-        line-height: 1.55;
+        padding: 9px 12px;
+        line-height: 1.58;
+        border: 1px solid var(--border-subtle);
     }
-    div[data-testid="stMarkdownContainer"] table:not(.custom-data-table):not(.sample-14col-table):not(.dual-sync-table) td:first-child,
-    div[data-testid="stMarkdownContainer"] table:not(.custom-data-table):not(.sample-14col-table):not(.dual-sync-table) td:last-child {
+    div[data-testid="stMarkdownContainer"] table:not(.custom-data-table):not(.sample-14col-table):not(.dual-sync-table) td:first-child {
         white-space: nowrap;
     }
-    .dual-sync-table {
-        width: 100%;
-        border-collapse: collapse;
-        table-layout: fixed;
-        font-variant-numeric: tabular-nums;
+    div[data-testid="stMarkdownContainer"] table:not(.custom-data-table):not(.sample-14col-table):not(.dual-sync-table) tbody tr:hover {
+        background: rgba(56, 189, 248, 0.05);
     }
-    .dual-sync-table thead tr {
-        height: 3.15rem;
-    }
-    .dual-sync-table tbody tr {
-        height: 3.45rem;
-    }
+    .dual-sync-table { width: 100%; min-width: 420px; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+    .dual-sync-table thead tr { height: 3.2rem; }
+    .dual-sync-table tbody tr { height: 3.45rem; }
     .dual-sync-table thead th {
-        background: rgba(148, 163, 184, 0.14);
-        vertical-align: middle;
-        padding: 0.55rem 0.9rem;
-        font-size: 0.92rem;
-        font-weight: 700;
-        line-height: 1.25;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.28);
-        word-break: keep-all;
+        background: #16223A; color: #E2E8F0; vertical-align: middle; padding: 0.58rem 0.9rem;
+        font-size: 0.9rem; font-weight: 700; line-height: 1.25; border-bottom: 1px solid var(--border-default); word-break: keep-all;
     }
-    .dual-sync-table thead th .th-en {
-        display: block;
-        font-size: 0.78rem;
-        font-weight: 500;
-        opacity: 0.85;
-        margin-top: 0.1rem;
-    }
+    .dual-sync-table thead th .th-en { display: block; font-size: 0.76rem; font-weight: 500; color: var(--text-secondary); margin-top: 0.1rem; }
     .dual-sync-table tbody td {
-        padding: 0.5rem 0.9rem;
-        font-size: 0.96rem;
-        line-height: 1.35;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.15);
-        vertical-align: middle;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        padding: 0.52rem 0.9rem; font-size: 0.95rem; line-height: 1.35; color: #E2E8F0;
+        border-bottom: 1px solid var(--border-subtle); vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
-    .dual-sync-table tbody tr:last-child td {
-        border-bottom: none;
-    }
-    .dual-sync-table tbody tr:hover {
-        background: rgba(148, 163, 184, 0.06);
-    }
-    .dual-col-center {
-        text-align: center !important;
-    }
-    .dual-col-left {
-        text-align: left !important;
-        padding-left: 1.0rem !important;
-    }
-    .dual-col-right {
-        text-align: right !important;
-        padding-right: 1.0rem !important;
+    .dual-sync-table tbody tr:nth-child(even) { background: rgba(148, 163, 184, 0.025); }
+    .dual-sync-table tbody tr:last-child td { border-bottom: none; }
+    .dual-sync-table tbody tr:hover { background: rgba(56, 189, 248, 0.08); }
+    .dual-col-center { text-align: center !important; }
+    .dual-col-left { text-align: left !important; padding-left: 1.0rem !important; }
+    .dual-col-right { text-align: right !important; padding-right: 1.0rem !important; }
+
+    /* ---------- 窄視窗響應式保護 ---------- */
+    @media (max-width: 768px) {
+        .app-hero-header { padding: 1.05rem 1.1rem; }
+        .app-hero-title { font-size: 1.38rem; }
+        .pred-summary-grid { grid-template-columns: 1fr; }
+        .funnel-node-col { flex: 1 1 100%; }
+        .sample-hero-box { min-height: 190px; }
+        .sample-hero-value { font-size: 2.35rem; }
+        [data-testid="stMain"] div[data-testid="stRadio"] div[role="radiogroup"] { width: 100%; }
     }
     </style>
     """,
     unsafe_allow_html=True,
 )
+
+
+PLOTLY_DARK_FONT = "Inter, Noto Sans TC, Microsoft JhengHei, PingFang TC, Segoe UI, sans-serif"
+PLOTLY_DARK_PALETTE = [
+    "#38BDF8",
+    "#34D399",
+    "#A78BFA",
+    "#FBBF24",
+    "#FB7185",
+    "#2DD4BF",
+]
+PLOTLY_CHART_CONFIG = {
+    "displayModeBar": "hover",
+    "displaylogo": False,
+    "modeBarButtonsToRemove": [
+        "select2d",
+        "lasso2d",
+        "autoScale2d",
+        "hoverClosestCartesian",
+        "hoverCompareCartesian",
+        "toggleSpikelines",
+    ],
+}
+
+
+def _style_plotly_dark(
+    fig: go.Figure,
+    *,
+    height: int = 400,
+    margin: dict | None = None,
+    xaxis: dict | None = None,
+    yaxis: dict | None = None,
+    legend: dict | None = None,
+    showlegend: bool | None = None,
+) -> go.Figure:
+    """統一套用深色儀表板圖表字體、透明底、微細格線與深色玻璃懸停提示框。"""
+    base_xaxis = dict(
+        gridcolor="rgba(148, 163, 184, 0.12)",
+        zerolinecolor="rgba(148, 163, 184, 0.22)",
+        tickfont=dict(color="#CBD5E1", size=12),
+        title_font=dict(color="#94A3B8", size=12),
+    )
+    if xaxis:
+        base_xaxis.update(xaxis)
+
+    base_yaxis = dict(
+        gridcolor="rgba(148, 163, 184, 0.12)",
+        zerolinecolor="rgba(148, 163, 184, 0.22)",
+        tickfont=dict(color="#CBD5E1", size=12),
+        title_font=dict(color="#94A3B8", size=12),
+    )
+    if yaxis:
+        base_yaxis.update(yaxis)
+
+    layout_kwargs: dict = dict(
+        template="plotly_dark",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        height=height,
+        margin=margin or dict(l=20, r=20, t=24, b=20),
+        font=dict(family=PLOTLY_DARK_FONT, color="#E2E8F0", size=12),
+        hoverlabel=dict(
+            bgcolor="rgba(15, 23, 42, 0.95)",
+            bordercolor="#38BDF8",
+            font=dict(family=PLOTLY_DARK_FONT, color="#F1F5F9", size=12),
+        ),
+        xaxis=base_xaxis,
+        yaxis=base_yaxis,
+    )
+    if legend is not None:
+        base_legend = dict(bgcolor="rgba(0,0,0,0)", font=dict(color="#CBD5E1", size=12))
+        base_legend.update(legend)
+        layout_kwargs["legend"] = base_legend
+    if showlegend is not None:
+        layout_kwargs["showlegend"] = showlegend
+
+    fig.update_layout(**layout_kwargs)
+    return fig
+
+
+
+AVATAR_DIR = os.path.join(BASE_DIR, "assets", "avatars")
+FAMILY_PERSONA_META: dict[str, dict[str, str]] = {
+    "1_專案與產品管理 (PM/Agile)": {
+        "file": "avatar_1_pm.png",
+        "persona": "敏捷專案舵手",
+        "core": "Agile / Scrum / PMP / Roadmap",
+        "action": "引導敏捷交付與跨團隊產品價值鏈",
+        "accent": "#FBBF24",
+    },
+    "2_資訊安全與合規 (InfoSec)": {
+        "file": "avatar_2_infosec.png",
+        "persona": "資安防禦守門員",
+        "core": "CISSP / SecOps / NIST / ISO 27001",
+        "action": "強化零信任架構、風險治理與合規防禦",
+        "accent": "#FB7185",
+    },
+    "3_數據與人工智慧 (Data/AI)": {
+        "file": "avatar_3_data_ai.png",
+        "persona": "數據與 AI 探索者",
+        "core": "Python / ML / SQL / Data Pipeline",
+        "action": "深化資料建模、模型治理與 AI 應用落地",
+        "accent": "#A78BFA",
+    },
+    "4_雲端與基礎架構 (Cloud/Infra)": {
+        "file": "avatar_4_cloud.png",
+        "persona": "雲端架構領航者",
+        "core": "AWS / Azure / Terraform / K8s",
+        "action": "加速雲端現代化、IaC 自動化與架構治理",
+        "accent": "#38BDF8",
+    },
+    "5_軟體工程與開發 (Software Dev)": {
+        "file": "avatar_5_dev.png",
+        "persona": "全端系統架構師",
+        "core": "Python / Java / APIs / Git / CI/CD",
+        "action": "建構高可用系統架構、模組化開發與測試",
+        "accent": "#34D399",
+    },
+    "6_IT支援與系統維運 (IT Support/Ops)": {
+        "file": "avatar_6_ops.png",
+        "persona": "系統維運守護者",
+        "core": "Linux / ITIL / Monitoring / SysAdmin",
+        "action": "強化可觀測監控、故障排除與穩定維運",
+        "accent": "#2DD4BF",
+    },
+}
+
+
+def _resolve_avatar_path(filename: str) -> str:
+    """依序檢查 .png / .jpg / .jpeg，相容使用者直接下載之副檔名。"""
+    stem = os.path.splitext(filename)[0]
+    for ext in (".png", ".jpg", ".jpeg", ".webp"):
+        cand = os.path.join(AVATAR_DIR, stem + ext)
+        if os.path.exists(cand):
+            return cand
+    return os.path.join(AVATAR_DIR, filename)
+
+
+def _render_family_avatar_card(fam_name: str, top_prob_pct: float, rankings: list[dict]) -> None:
+    """於 Tab 2 建議區左側渲染動態適配度標頭、3:4 完稿角色圖卡與次要候選。"""
+    meta = FAMILY_PERSONA_META.get(
+        str(fam_name),
+        {
+            "file": "avatar_4_cloud.png",
+            "persona": "IT 職能適配角色",
+            "accent": "#38BDF8",
+        },
+    )
+    img_path = _resolve_avatar_path(meta["file"])
+    accent_hex = meta["accent"]
+
+    sec_html = ""
+    if len(rankings) >= 2:
+        sec_raw = str(rankings[1].get("job_family", ""))
+        sec_clean = re.sub(r"^\d+_", "", sec_raw).split(" (", 1)[0].strip() or sec_raw
+        sec_pct = float(rankings[1].get("probability", 0.0)) * 100.0
+        sec_html = (
+            f'<div style="margin:0.75rem 0 0.65rem 0;padding:0.55rem 0.8rem;border-radius:6px;'
+            f'background:rgba(15,23,42,0.72);border:1px solid rgba(148,163,184,0.24);'
+            f'font-size:0.82rem;color:#CBD5E1;display:flex;justify-content:space-between;align-items:center;">'
+            f'<span>次要候選：{html.escape(sec_clean)}</span>'
+            f'<strong style="color:#E2E8F0;white-space:nowrap;margin-left:0.5rem;">{sec_pct:.1f}%</strong>'
+            f'</div>'
+        )
+
+    with st.container(border=True):
+        st.markdown(
+            f"""
+            <div style="border-left:4px solid {accent_hex};padding:0.45rem 0.75rem;border-radius:6px;background:rgba(26,39,66,0.62);margin-bottom:0.6rem;display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:0.84rem;font-weight:700;color:{accent_hex};">專屬職涯適配結果</span>
+                <span style="font-size:0.95rem;font-weight:800;color:#F1F5F9;white-space:nowrap;">主適配度 {top_prob_pct:.1f}%</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if os.path.exists(img_path):
+            st.image(img_path, width="stretch")
+        else:
+            st.info(f"尚未偵測到角色圖檔：`assets/avatars/{meta['file']}`")
+        if sec_html:
+            st.markdown(sec_html, unsafe_allow_html=True)
 
 
 def _strip_cert_std_prefix(col_name: str) -> str:
@@ -648,21 +927,27 @@ def _clean_mode_label(raw_label: str) -> str:
 
 
 def _format_advice_content(raw_content: str, is_cloud_mode: bool) -> str:
-    text = str(raw_content).strip()
+    """依實際套用模式呈現適配度解析標題，並安全清理偶發格式殘留（絕不誤刪正文）。"""
+    text = str(raw_content or "").strip()
+    text = re.sub(r"^\*{1,2}\s*[：:]\s*", "", text)
+    text = re.sub(r"(?m)^\s*[\(（]?\d+\s*字[\)）]\s*$", "", text)
+    text = re.sub(r"(?m)^\s*[\(（]\d{2,4}\s*$", "", text)
+    text = re.sub(r"`\s*(#{2,3}\s*[^`\n]+?)\s*`", r"\1", text)
+
     target_heading = (
         "適配度解析（引用 Gemini API 雲端模式）"
         if is_cloud_mode
         else "適配度解析（離線結構化模板模式）"
     )
     text = re.sub(
-        r"^(?:#*\s*|\d+\.\s*)?\*{0,2}適配度解析(?:（[^）]*）)?\*{0,2}\s*[：:]\s*",
+        r"^(?:#{1,4}\s*|\d+\.\s*)?\*{0,2}適配度解析(?:（[^）]*）|\([^)]*\))?\*{0,2}\s*[：:]\s*",
         f"### {target_heading}\n\n",
         text,
         count=1,
         flags=re.MULTILINE,
     )
     text = re.sub(
-        r"^(?:#*\s*|\d+\.\s*)?\*{0,2}適配度解析(?:（[^）]*）)?\*{0,2}\s*$",
+        r"^(?:#{1,4}\s*|\d+\.\s*)?\*{0,2}適配度解析(?:（[^）]*）|\([^)]*\))?\*{0,2}\s*$",
         f"### {target_heading}",
         text,
         count=1,
@@ -672,20 +957,17 @@ def _format_advice_content(raw_content: str, is_cloud_mode: bool) -> str:
         text = f"### {target_heading}\n\n{text}"
 
     text = re.sub(
-        r"^(?:#*\s*|\d+\.\s*)?\*{0,2}補強與行動建議\*{0,2}\s*[：:]\s*",
+        r"^(?:#{1,4}\s*|\d+\.\s*)?\*{0,2}補強與行動建議\*{0,2}\s*[：:]\s*",
         "### 補強與行動建議\n\n",
         text,
-        count=1,
         flags=re.MULTILINE,
     )
     text = re.sub(
-        r"^(?:#*\s*|\d+\.\s*)?\*{0,2}補強與行動建議\*{0,2}\s*$",
+        r"^(?:#{1,4}\s*|\d+\.\s*)?\*{0,2}補強與行動建議\*{0,2}\s*$",
         "### 補強與行動建議",
         text,
-        count=1,
         flags=re.MULTILINE,
     )
-
     text = text.replace("目標職缺 JD 調整", "目標職缺說明書（Job Description）")
     text = re.sub(r"目標職缺\s*JD", "目標職缺說明書（Job Description）", text)
     return text
@@ -764,7 +1046,7 @@ def _render_sample_14cols_table(rows: list[dict]) -> None:
             f"</tr>"
         )
     table_html = (
-        '<div class="custom-table-wrap">'
+        '<div class="sample-14col-wrap">'
         '<table class="sample-14col-table">'
         '<colgroup><col style="width:19%;"><col style="width:21%;"><col style="width:60%;"></colgroup>'
         "<thead><tr><th>所屬資料表</th><th>欄位名稱</th><th>該筆實際內容</th></tr></thead>"
@@ -1051,8 +1333,9 @@ def _render_single_item_salary_split(info: dict) -> None:
     with right_col:
         cards_html = []
         for zh, en, val_str in salary_items:
+            pill_cls = "salary-pill-card is-median" if "median" in en.lower() else "salary-pill-card"
             cards_html.append(
-                f'<div class="salary-pill-card">'
+                f'<div class="{pill_cls}">'
                 f'<div><span class="salary-pill-label">{zh}</span><span class="salary-pill-en">{en}</span></div>'
                 f'<div class="salary-pill-val">{val_str}</div>'
                 f"</div>"
@@ -1175,70 +1458,6 @@ def _render_top10_ranking_section(
         st.caption("⚠️ 目前已包含樣本數 n < 10 項目，最高／最低年薪可能受極端值影響，解讀請審慎。")
 
 
-def _render_weights_section(sub_w: pd.DataFrame, fam_name: str, show_equation: bool = True) -> None:
-    col_tbl, col_vis = st.columns([1.25, 1.0], gap="large")
-
-    with col_tbl:
-        headers = [
-            ("排名", "(rank)", "18%"),
-            ("特徵", "(feature)", "56%"),
-            ("權重", "(weight)", "26%"),
-        ]
-        colgroup_html = "".join(f'<col style="width:{w};">' for _, _, w in headers)
-        thead_html = "".join(
-            f'<th>{zh}<span class="th-en">{en}</span></th>' for zh, en, _ in headers
-        )
-        body_rows = []
-        for _, r in sub_w.iterrows():
-            rk = int(r["rank"])
-            ft = html.escape(str(r["feature"]))
-            wt = f"{float(r['weight']):.4f}"
-            body_rows.append(
-                f"<tr>"
-                f'<td class="td-center"><strong>{rk}</strong></td>'
-                f'<td class="td-left">{ft}</td>'
-                f'<td class="td-center">{wt}</td>'
-                f"</tr>"
-            )
-        table_html = (
-            f'<div class="custom-table-wrap">'
-            f'<table class="custom-data-table weight-table">'
-            f"<colgroup>{colgroup_html}</colgroup>"
-            f"<thead><tr>{thead_html}</tr></thead>"
-            f"<tbody>{''.join(body_rows)}</tbody>"
-            f"</table></div>"
-        )
-        st.markdown(table_html, unsafe_allow_html=True)
-
-    with col_vis:
-        st.markdown(
-            f'<div class="block-title">權重佔比分布（Top {len(sub_w)} 權重合計 %）</div>',
-            unsafe_allow_html=True,
-        )
-        pos_weights = sub_w["weight"].apply(lambda x: max(float(x), 0.0))
-        total_w = float(pos_weights.sum())
-        with st.container(border=True):
-            for _, r in sub_w.iterrows():
-                ft = html.escape(str(r["feature"]))
-                wt = max(float(r["weight"]), 0.0)
-                share_pct = (wt / total_w * 100.0) if total_w > 0 else 0.0
-                st.markdown(
-                    f"""
-                    <div class="prob-bar-row">
-                        <div class="prob-bar-meta">
-                            <span>#{int(r['rank'])} {ft}</span>
-                            <strong>{share_pct:.1f}%</strong>
-                        </div>
-                        <div class="prob-bar-track">
-                            <div class="prob-bar-fill" style="width: {min(max(share_pct, 0.0), 100.0):.1f}%;"></div>
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-    if show_equation:
-        st.markdown('<div class="block-title" style="margin-top:0.85rem;">線性模型決策方程式結構拆解（前 10 名完整特徵展開）</div>', unsafe_allow_html=True)
-        _render_whiteboard_equation_card(sub_w, fam_name)
 
 
 def _render_dual_dimension_section(
@@ -1358,17 +1577,79 @@ def load_catalog() -> dict:
         return json.load(f)
 
 
+UI_EXTRA_NOISY_SKILLS = {"civil engineering"}
+
+
+def _get_noisy_skill_set() -> set[str]:
+    """讀取與推論目錄一致之跨領域非資訊雜訊詞表。"""
+    noisy = set(UI_EXTRA_NOISY_SKILLS)
+    if os.path.exists(CATALOG_FILE):
+        try:
+            with open(CATALOG_FILE, "r", encoding="utf-8") as f:
+                cat_obj = json.load(f)
+            for item in cat_obj.get("filtered_noisy_skills", []):
+                noisy.add(str(item).strip().lower())
+        except Exception:
+            pass
+    return noisy
+
+
 @st.cache_data
 def load_weights() -> pd.DataFrame:
-    if os.path.exists(WEIGHTS_FILE):
-        return pd.read_csv(WEIGHTS_FILE)
-    return pd.DataFrame()
+    if not os.path.exists(WEIGHTS_FILE):
+        return pd.DataFrame()
+    df_w = pd.read_csv(WEIGHTS_FILE)
+    if df_w.empty or "feature" not in df_w.columns:
+        return df_w
+    noisy_set = _get_noisy_skill_set()
+
+    def _norm_feat(val: object) -> str:
+        s = str(val or "").strip().lower()
+        for pfx in ("skill:", "cert_", "std_"):
+            if s.startswith(pfx):
+                s = s[len(pfx):]
+                break
+        return s.strip()
+
+    mask_clean = ~df_w["feature"].apply(_norm_feat).isin(noisy_set)
+    df_clean = df_w.loc[mask_clean].copy()
+    if "job_family" in df_clean.columns and "weight" in df_clean.columns:
+        df_clean = df_clean.sort_values(
+            ["job_family", "weight"], ascending=[True, False]
+        ).reset_index(drop=True)
+        df_clean["rank"] = df_clean.groupby("job_family").cumcount() + 1
+    return df_clean
 
 @st.cache_data
 def load_cert_weights() -> pd.DataFrame:
     if os.path.exists(TOP_CERT_WEIGHTS_FILE):
         return pd.read_csv(TOP_CERT_WEIGHTS_FILE)
     return pd.DataFrame()
+
+def _get_family_salary_summary(df_sal: pd.DataFrame, fam_name: str) -> dict | None:
+    """從美國有效年薪子集統計表抽取首選職務家族之中位數與樣本數，供 LLM Prompt 參照。"""
+    if df_sal is None or df_sal.empty or not fam_name:
+        return None
+    req_cols = {"job_family", "count", "median_usd"}
+    if not req_cols.issubset(df_sal.columns):
+        return None
+    sub = df_sal[df_sal["job_family"] == fam_name]
+    if sub.empty:
+        return None
+    if "group" in sub.columns:
+        overall = sub[sub["group"].astype(str).str.contains("整體", na=False)]
+        if not overall.empty:
+            sub = overall
+    row = sub.iloc[0]
+    med_val = pd.to_numeric(row.get("median_usd"), errors="coerce")
+    cnt_val = pd.to_numeric(row.get("count"), errors="coerce")
+    if pd.isna(med_val) or pd.isna(cnt_val) or int(cnt_val) <= 0:
+        return None
+    return {
+        "median_usd": float(med_val),
+        "sample_count": int(cnt_val),
+    }
+
 
 @st.cache_data
 def load_salary_stats() -> pd.DataFrame:
@@ -1472,7 +1753,8 @@ def _split_chapter3_before_after_table2(body: str) -> tuple[str, str]:
     return before_t2, from_t2
 
 
-def load_story_steps(script_path: str) -> list[dict]:
+@st.cache_data
+def load_story_steps(script_path: str, file_mtime: float = 0.0) -> list[dict]:
     """讀取並依 '## 【第X章】' 切分頁籤 1 專題決策腳本（共 8 個章節），清除引用標記與多餘分隔線。"""
     if not os.path.exists(script_path):
         return []
@@ -1799,14 +2081,27 @@ with st.sidebar:
     else:
         key_status_placeholder.caption("金鑰狀態：未設定（將自動走離線模板）")
 
-st.title("IT 職務家族適配度預測與 AI 職涯建議系統")
-st.caption("核心分類主軸：LinearSVC + Calibrated（n = 72,700）｜ 延伸薪資洞察：美國有效年薪分層與 Ridge 迴歸（n = 7,635）")
+st.markdown(
+    """
+    <div class="app-hero-header">
+        <div class="app-hero-kicker">KDD × MLOps Career Intelligence System</div>
+        <div class="app-hero-title">IT 職務家族適配度預測與 AI 職涯建議系統</div>
+        <div class="app-hero-sub">結合 134 萬筆招募資料淨化治理、高維線性分類模型可解釋權重與雙模式生成式 AI 職涯解析</div>
+        <div class="app-hero-badges">
+            <span class="app-hero-pill"><span class="pill-dot pill-dot-sky"></span>核心分類：LinearSVC + Calibrated（n = 72,700）</span>
+            <span class="app-hero-pill"><span class="pill-dot pill-dot-emerald"></span>薪資洞察：美國有效年薪子集與 Ridge 迴歸（n = 7,635）</span>
+            <span class="app-hero-pill"><span class="pill-dot pill-dot-indigo"></span>特徵維度：44 項認證框架 ＋ 1,551 項實務技能</span>
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 tab1, tab2, tab3, tab4 = st.tabs([
-    "1. 專題決策歷程與模型驗證",
-    "2. 職務適配預測與 AI 建議",
-    "3. 職務特徵權重與決策解析",
-    "4. 美國有效年薪子集洞察",
+    ":material/account_tree: 1. 專題決策歷程與模型驗證",
+    ":material/psychology: 2. 職務適配預測與 AI 建議",
+    ":material/bar_chart: 3. 職務特徵權重與決策解析",
+    ":material/payments: 4. 美國有效年薪子集洞察",
 ])
 
 
@@ -1815,6 +2110,8 @@ def _story_prev(labels: list[str]) -> None:
     st.session_state["story_step_idx"] = new_idx
     if labels:
         st.session_state["story_jump_select"] = labels[new_idx]
+    st.session_state["story_scroll_top"] = True
+    st.session_state["story_scroll_nonce"] = st.session_state.get("story_scroll_nonce", 0) + 1
 
 
 def _story_next(total: int, labels: list[str]) -> None:
@@ -1822,6 +2119,8 @@ def _story_next(total: int, labels: list[str]) -> None:
     st.session_state["story_step_idx"] = new_idx
     if labels:
         st.session_state["story_jump_select"] = labels[new_idx]
+    st.session_state["story_scroll_top"] = True
+    st.session_state["story_scroll_nonce"] = st.session_state.get("story_scroll_nonce", 0) + 1
 
 
 def _story_jump_from_select(labels: list[str]) -> None:
@@ -1831,10 +2130,28 @@ def _story_jump_from_select(labels: list[str]) -> None:
 
 
 with tab1:
+    if st.session_state.pop("story_scroll_top", False):
+        _nonce = st.session_state.get("story_scroll_nonce", 0)
+        components.html(
+            f"""<!-- scroll-{_nonce} --><script>
+            (function() {{
+                const doc = window.parent.document;
+                [
+                    doc.querySelector('[data-testid="stMain"]'),
+                    doc.querySelector('[data-testid="stAppViewContainer"]'),
+                    doc.querySelector('section.main'),
+                    doc.documentElement,
+                    doc.body
+                ].forEach(el => {{ if (el) el.scrollTop = 0; }});
+                window.parent.scrollTo({{ top: 0, behavior: 'smooth' }});
+            }})();
+            </script>""",
+            height=0,
+        )
     st.markdown('<div class="section-title">專題重大決策、操作定義與模型驗證路徑圖（KDD × MLOps）</div>', unsafe_allow_html=True)
     st.caption("依序檢視從專案定位、134 萬筆資料收斂、特徵轉換、模型選型、封存測試集評估到雙模式 LLM 落地的 8 個核心章節。")
 
-    story_steps = load_story_steps(TAB1_SCRIPT_FILE)
+    story_steps = load_story_steps(TAB1_SCRIPT_FILE, os.path.getmtime(TAB1_SCRIPT_FILE) if os.path.exists(TAB1_SCRIPT_FILE) else 0.0)
 
     if not story_steps:
         st.warning(f"尚未找到腳本檔案：`{TAB1_SCRIPT_FILE}`，請確認檔案已儲存於 `archive/` 資料夾內。")
@@ -1876,6 +2193,13 @@ with tab1:
                 unsafe_allow_html=True,
             )
 
+            if cur_idx == 0 and os.path.exists(LINKEDIN_IMG):
+                li_l, li_c, li_r = st.columns([0.1, 0.8, 0.1])
+                with li_c:
+                    st.image(LINKEDIN_IMG, width="stretch")
+                    st.caption("圖說：LinkedIn 履歷技能／證照與職缺匹配推播示意（本專題起心動念背景）。")
+                st.write("")
+
             if cur_idx == 6:
                 m1, m2, m3, m4 = st.columns(4)
                 m1.metric("封存測試集 Macro F1", "0.7741")
@@ -1903,7 +2227,7 @@ with tab1:
                     _render_story_body_with_cards(from_t2_relabelled)
             elif cur_idx == 1:
                 st.markdown(
-                    '<div class="story-section-card accent-blue"><div class="story-sub-heading">壹、原始公開資料集來源頁面（Kaggle Dataset Data Card）</div></div>',
+                    '<div class="story-section-card accent-blue"><div class="story-sub-heading">壹、資料來源與選用優勢</div></div>',
                     unsafe_allow_html=True,
                 )
                 img_l, img_c, img_r = st.columns([0.1, 0.8, 0.1])
@@ -1914,13 +2238,18 @@ with tab1:
                     else:
                         st.info("尚未偵測到 `kaggle_dataset_source.png`（或 `.jpg`），請確認圖片已放置於與 `app.py` 相同的資料夾。")
 
-                _ch2_shifted = _relabel_story_headings(
-                    current_step["body"], [("1", "貳、"), ("2", "參、")]
-                )
+                _ch2_body = re.sub(
+                    r"^###\s*1[\.、]\s*[^\n]+\n?",
+                    "",
+                    current_step["body"].strip(),
+                    count=1,
+                    flags=re.MULTILINE,
+                ).strip()
+                _ch2_shifted = _relabel_story_headings(_ch2_body, [("2", "貳、")])
                 _render_story_body_with_cards(_ch2_shifted)
 
                 st.markdown(
-                    '<div class="story-section-card accent-teal"><div class="story-sub-heading">肆、專題開發時程甘特圖（2026/10/26 ～ 2026/12/11｜KDD × MLOps 全流程）</div></div>',
+                    '<div class="story-section-card accent-teal"><div class="story-sub-heading">參、專題開發時程甘特圖（2026/10/26 ～ 2026/12/11｜KDD × MLOps 全流程）</div></div>',
                     unsafe_allow_html=True,
                 )
                 if os.path.exists(GANTT_IMG):
@@ -2124,23 +2453,32 @@ with tab1:
                             y=cm_df.index.tolist(),
                             text=text_vals,
                             texttemplate="%{text}",
-                            textfont=dict(size=12),
+                            textfont=dict(size=12, family=PLOTLY_DARK_FONT),
                             hovertext=hover_mat,
                             hoverinfo="text",
-                            colorscale=[[0.0, "#0F172A"], [0.45, "#0369A1"], [1.0, "#38BDF8"]],
-                            colorbar=dict(title=cb_title),
+                            xgap=3,
+                            ygap=3,
+                            colorscale=[
+                                [0.0, "#0F1D36"],
+                                [0.35, "#0C4A6E"],
+                                [0.70, "#0284C7"],
+                                [1.0, "#38BDF8"],
+                            ],
+                            colorbar=dict(
+                                title=dict(text=cb_title, font=dict(color="#CBD5E1", size=12)),
+                                tickfont=dict(color="#94A3B8", size=11),
+                                outlinewidth=0,
+                            ),
                         )
                     )
-                    fig_cm.update_layout(
-                        template="plotly_dark",
-                        paper_bgcolor="rgba(0,0,0,0)",
-                        plot_bgcolor="rgba(0,0,0,0)",
+                    _style_plotly_dark(
+                        fig_cm,
                         height=480,
-                        margin=dict(l=20, r=20, t=20, b=20),
-                        xaxis=dict(title="模型預測家族 (Predicted)", tickangle=-20),
-                        yaxis=dict(title="真實職務家族 (Actual)", autorange="reversed"),
+                        margin=dict(l=20, r=20, t=18, b=24),
+                        xaxis=dict(title="模型預測家族 (Predicted)", tickangle=-18, showgrid=False),
+                        yaxis=dict(title="真實職務家族 (Actual)", autorange="reversed", showgrid=False),
                     )
-                    st.plotly_chart(fig_cm, width="stretch")
+                    st.plotly_chart(fig_cm, width="stretch", config=PLOTLY_CHART_CONFIG)
                     st.caption("判讀亮點：主對角線呈深亮色代表 6 大職務家族皆具穩定辨識度（軟體工程召回率達 86.6%）；最大跨類混淆為「雲端與基礎架構 → 軟體工程（468 筆）」，反映實務上 DevOps／SRE 與開發技能高度交集。")
                 else:
                     st.info("尚未找到 `step7_confusion_matrix.csv`，請先執行 `run_step7_confusion_matrix.py`。")
@@ -2207,31 +2545,40 @@ with tab1:
                 th_f1 = [77.41, 78.66, 79.89, 81.86, 83.86]
 
                 fig_th = go.Figure()
+                fig_th.add_vline(
+                    x="α = 0.40 (基準)",
+                    line_dash="dash",
+                    line_color="rgba(56, 189, 248, 0.45)",
+                    line_width=1.5,
+                )
                 fig_th.add_trace(go.Scatter(
                     x=th_x, y=th_cov, mode="lines+markers+text", name="覆蓋率 (Coverage %)",
-                    line=dict(color="#38BDF8", width=3), marker=dict(size=8),
+                    line=dict(color="#38BDF8", width=3),
+                    marker=dict(size=8, line=dict(color="#0B1120", width=1.5)),
                     text=[f"{v:.1f}%" for v in th_cov], textposition="top center",
+                    textfont=dict(color="#BAE6FD", size=11),
                 ))
                 fig_th.add_trace(go.Scatter(
                     x=th_x, y=th_acc, mode="lines+markers+text", name="通過門檻準確率 (Accuracy %)",
-                    line=dict(color="#10B981", width=3), marker=dict(size=8),
+                    line=dict(color="#34D399", width=3),
+                    marker=dict(size=8, line=dict(color="#0B1120", width=1.5)),
                     text=[f"{v:.1f}%" for v in th_acc], textposition="top center",
+                    textfont=dict(color="#A7F3D0", size=11),
                 ))
                 fig_th.add_trace(go.Scatter(
                     x=th_x, y=th_f1, mode="lines+markers", name="通過門檻 Macro F1 (%)",
-                    line=dict(color="#F59E0B", width=2.5, dash="dot"), marker=dict(size=7),
+                    line=dict(color="#FBBF24", width=2.5, dash="dot"),
+                    marker=dict(size=7, line=dict(color="#0B1120", width=1.2)),
                 ))
-                fig_th.update_layout(
-                    template="plotly_dark",
-                    paper_bgcolor="rgba(0,0,0,0)",
-                    plot_bgcolor="rgba(0,0,0,0)",
-                    height=370,
-                    margin=dict(l=20, r=20, t=35, b=20),
-                    yaxis=dict(title="百分比 (%)", range=[72, 105], ticksuffix="%", gridcolor="rgba(148,163,184,0.18)"),
-                    xaxis=dict(title="信心門檻設定 (P_max Threshold)"),
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                _style_plotly_dark(
+                    fig_th,
+                    height=380,
+                    margin=dict(l=20, r=20, t=42, b=20),
+                    yaxis=dict(title="百分比 (%)", range=[72, 106], ticksuffix="%"),
+                    xaxis=dict(title="信心門檻設定 (P_max Threshold)", showgrid=False),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.03, xanchor="right", x=1),
                 )
-                st.plotly_chart(fig_th, width="stretch")
+                st.plotly_chart(fig_th, width="stretch", config=PLOTLY_CHART_CONFIG)
                 st.caption("決策說明：實測驗證門檻上調可提高精準度但會拒答 5.59%～10.39% 模糊樣本；為避免求職者盤點少數技能時碰壁，正式系統底層保留 100% 覆蓋輸出 6 類機率分布，並由 AI 建議引導能力補強。")
 
         # 下方導覽：第 1 章不顯示「上一步」、第 8 章不顯示「下一步」
@@ -2308,9 +2655,9 @@ with tab2:
             width="stretch",
             on_click=_apply_demo_preset,
             args=(
-                ["AWS", "CKA"],
+                ["AWS", "CKA_K8s"],
                 [],
-                ["aws", "kubernetes", "docker", "terraform", "python", "ci/cd", "linux"],
+                ["aws", "kubernetes", "docker", "terraform", "python", "ci/cd pipelines", "linux"],
             ),
         )
     with p_c3:
@@ -2437,22 +2784,15 @@ with tab2:
 
         st.divider()
 
-        st.markdown('<div class="section-title">2. 職務家族適配度預測結果（建模母體：72,700 筆）</div>', unsafe_allow_html=True)
+        st.markdown('<div class="section-title">2. 職務家族適配度預測結果</div>', unsafe_allow_html=True)
         st.caption("適配機率由 72,700 筆 IT 職缺建模母體訓練之分類器推論產出。")
 
-        res_left, res_right = st.columns([1.0, 1.15], gap="large")
+        res_left, res_right = st.columns([1.0, 1.55], gap="large")
 
         with res_left:
-            st.markdown(
-                f"""
-                <div class="top-family-card">
-                    <div class="top-family-label">最高適配職務家族(top_job_family)</div>
-                    <div class="top-family-value">{best_fam}</div>
-                    <div class="top-family-prob">預測適配機率(probability)：{best_prob:.1f}%</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+            _render_family_avatar_card(best_fam, best_prob, rankings)
+
+        with res_right:
             df_prob = pd.DataFrame([
                 {
                     "職務家族(job_family)": r["job_family"],
@@ -2460,6 +2800,29 @@ with tab2:
                 }
                 for r in rankings
             ])
+            st.markdown('<div class="block-title">6 大職務家族適配機率分布 (%)</div>', unsafe_allow_html=True)
+            with st.container(border=True):
+                for idx_p, (_, p_row) in enumerate(df_prob.iterrows()):
+                    f_name = html.escape(str(p_row["職務家族(job_family)"]))
+                    p_val = float(p_row["適配機率 (%)(probability)"])
+                    meta_cls = "prob-bar-meta is-top" if idx_p == 0 else "prob-bar-meta"
+                    fill_cls = "prob-bar-fill is-top" if idx_p == 0 else "prob-bar-fill is-secondary"
+                    st.markdown(
+                        f"""
+                        <div class="prob-bar-row">
+                            <div class="{meta_cls}">
+                                <span>{f_name}</span>
+                                <strong>{p_val:.2f}%</strong>
+                            </div>
+                            <div class="prob-bar-track">
+                                <div class="{fill_cls}" style="width: {min(max(p_val, 0.0), 100.0):.2f}%;"></div>
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                st.markdown('<div class="prob-pad-bottom" style="height:0.65rem;"></div>', unsafe_allow_html=True)
+            st.markdown('<div style="height:0.55rem;"></div>', unsafe_allow_html=True)
             _p1 = float(rankings[0]["probability"]) * 100.0 if len(rankings) >= 1 else 0.0
             _p2 = float(rankings[1]["probability"]) * 100.0 if len(rankings) >= 2 else 0.0
             _sec_name = html.escape(str(rankings[1]["job_family"])) if len(rankings) >= 2 else "無"
@@ -2479,52 +2842,30 @@ with tab2:
                 _conf_badge = "雙強接近｜建議並重評估"
                 _conf_color = "#F59E0B"
                 _conf_desc = "前兩大職務家族機率相近，建議同時對照兩者高權重技能與目標 JD。"
-
             st.markdown(
                 f"""
-                <div style="margin-top:0.2rem;padding:1.05rem 1.15rem;border-radius:0.55rem;border:1px solid rgba(148,163,184,0.28);background:rgba(30,41,59,0.42);">
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;gap:0.5rem;">
-                        <span style="font-size:0.98rem;font-weight:700;color:#E2E8F0;">預測分布判讀摘要</span>
-                        <span style="font-size:0.78rem;font-weight:700;padding:0.2rem 0.62rem;border-radius:999px;background:rgba(15,23,42,0.75);color:{_conf_color};border:1px solid {_conf_color};white-space:nowrap;">{_conf_badge}</span>
+                <div class="pred-summary-card">
+                    <div class="pred-summary-head">
+                        <span class="pred-summary-title">預測分布判讀摘要</span>
+                        <span class="pred-conf-pill" style="color:{_conf_color};border:1px solid {_conf_color};">{_conf_badge}</span>
                     </div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.7rem;margin-bottom:0.75rem;font-variant-numeric:tabular-nums;">
-                        <div style="padding:0.65rem 0.8rem;border-radius:0.45rem;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.16);">
-                            <div style="font-size:0.78rem;color:#94A3B8;">領先次選差距（vs. 第 2 名）</div>
-                            <div style="font-size:1.22rem;font-weight:700;color:#38BDF8;margin-top:0.15rem;">+{_gap:.2f}%</div>
-                            <div style="font-size:0.76rem;color:#CBD5E1;margin-top:0.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">次選：{_sec_name}</div>
+                    <div class="pred-summary-grid">
+                        <div class="pred-kpi-tile">
+                            <div class="pred-kpi-label">領先次選差距（vs. 第 2 名）</div>
+                            <div class="pred-kpi-value" style="color:#38BDF8;">+{_gap:.2f}%</div>
+                            <div class="pred-kpi-sub">次選：{_sec_name}</div>
                         </div>
-                        <div style="padding:0.65rem 0.8rem;border-radius:0.45rem;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.16);">
-                            <div style="font-size:0.78rem;color:#94A3B8;">本次納入推論特徵數</div>
-                            <div style="font-size:1.22rem;font-weight:700;color:#F8FAFC;margin-top:0.15rem;">共 {_n_total} 項</div>
-                            <div style="font-size:0.76rem;color:#CBD5E1;margin-top:0.15rem;">認證 {_n_cert} 項 ｜ 技能 {_n_skill} 項</div>
+                        <div class="pred-kpi-tile">
+                            <div class="pred-kpi-label">本次納入推論特徵數</div>
+                            <div class="pred-kpi-value" style="color:#F8FAFC;">共 {_n_total} 項</div>
+                            <div class="pred-kpi-sub">認證 {_n_cert} 項 ｜ 技能 {_n_skill} 項</div>
                         </div>
                     </div>
-                    <div style="font-size:0.86rem;color:#CBD5E1;line-height:1.5;">{_conf_desc}</div>
+                    <div class="pred-summary-desc">{_conf_desc}</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-
-        with res_right:
-            st.markdown('<div class="block-title">6 大職務家族適配機率分布 (%)</div>', unsafe_allow_html=True)
-            with st.container(border=True):
-                for _, p_row in df_prob.iterrows():
-                    f_name = p_row["職務家族(job_family)"]
-                    p_val = float(p_row["適配機率 (%)(probability)"])
-                    st.markdown(
-                        f"""
-                        <div class="prob-bar-row">
-                            <div class="prob-bar-meta">
-                                <span>{f_name}</span>
-                                <strong>{p_val:.2f}%</strong>
-                            </div>
-                            <div class="prob-bar-track">
-                                <div class="prob-bar-fill" style="width: {min(max(p_val, 0.0), 100.0):.2f}%;"></div>
-                            </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
 
         st.divider()
 
@@ -2533,7 +2874,7 @@ with tab2:
         if "advice_cache" not in st.session_state:
             st.session_state["advice_cache"] = {}
 
-        key_fingerprint = resolved_api_key[-6:] if resolved_api_key else ""
+        key_fingerprint = hashlib.sha256(resolved_api_key.encode("utf-8")).hexdigest()[:12] if resolved_api_key else ""
         cache_key = (
             tuple(used_certs),
             tuple(used_skills),
@@ -2557,8 +2898,14 @@ with tab2:
                     selected_certs_stds=used_certs,
                     selected_skills=used_skills,
                     rankings=rankings,
-                    top_features_by_family=top_features_by_family,
-                    salary_summary=None,
+                    top_features_by_family={
+                        k: [
+                            it for it in v
+                            if str(it.get('name', it.get('feature', ''))).replace('skill:', '').strip().lower() not in _get_noisy_skill_set()
+                        ]
+                        for k, v in top_features_by_family.items()
+                    },
+                    salary_summary=_get_family_salary_summary(df_salary, best_fam),
                     ui_api_key=ui_api_key,
                     model_name=gemini_model,
                     force_offline=force_offline_mode,
@@ -2668,12 +3015,13 @@ with tab3:
         )
         prev_skills = fam_prev[fam_prev["feature_type"] == "skill"].copy() if not fam_prev.empty else pd.DataFrame()
         sub_w = df_weights[df_weights["job_family"] == chosen_fam].copy()
+        st.caption("註：差異化招牌亮點與決策方程式已同步套用與推論端一致之跨領域非資訊雜訊過濾規則（排除零售／機台／土木等非 IT 詞彙），並依原權重由高至低重新排序。")
         _render_dual_dimension_section(prev_skills, sub_w, is_cert=False)
 
         st.divider()
 
         # --- 三、線性模型決策方程式結構拆解 ---
-        st.markdown('<div class="block-title">三、 線性模型決策方程式結構拆解（前 10 名完整特徵展開）</div>', unsafe_allow_html=True)
+        st.markdown('<div class="block-title">三、 線性模型決策方程式結構拆解（代表性正向高權重特徵展開）</div>', unsafe_allow_html=True)
         _render_whiteboard_equation_card(sub_w, chosen_fam)
 
     st.write("")
@@ -2820,21 +3168,25 @@ with tab4:
             y="salary_usd_est",
             color="job_family",
             category_orders={"job_family": fam_order},
+            color_discrete_sequence=PLOTLY_DARK_PALETTE,
             points="outliers",
             labels={"job_family": "職務家族", "salary_usd_est": "年薪 (USD)"},
         )
-        fig_box.update_traces(hovertemplate=None, hoverinfo="y")
-        fig_box.update_layout(
-            showlegend=False,
-            template="plotly_dark",
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            height=430,
-            margin=dict(l=20, r=20, t=25, b=20),
-            yaxis=dict(tickprefix="$", tickformat=",.0f", gridcolor="rgba(148,163,184,0.18)"),
-            xaxis=dict(title=""),
+        fig_box.update_traces(
+            hovertemplate=None,
+            hoverinfo="y",
+            line=dict(width=1.8),
+            marker=dict(size=4.5, opacity=0.58),
         )
-        st.plotly_chart(fig_box, width="stretch")
+        _style_plotly_dark(
+            fig_box,
+            height=440,
+            margin=dict(l=20, r=20, t=20, b=24),
+            showlegend=False,
+            yaxis=dict(tickprefix="$", tickformat=",.0f", title="年薪 (USD)"),
+            xaxis=dict(title="", showgrid=False),
+        )
+        st.plotly_chart(fig_box, width="stretch", config=PLOTLY_CHART_CONFIG)
     else:
         st.info("尚未載入美國有效年薪原始子集，暫無法繪製盒鬚圖。")
 
@@ -2882,29 +3234,35 @@ with tab4:
                     x=df_r_sub["coef_usd"],
                     y=df_r_sub["feature_label"],
                     orientation="h",
-                    marker_color="#10B981",
+                    marker=dict(
+                        color=df_r_sub["coef_usd"],
+                        colorscale=[
+                            [0.0, "#047857"],
+                            [0.55, "#10B981"],
+                            [1.0, "#34D399"],
+                        ],
+                        line=dict(color="rgba(110, 231, 183, 0.35)", width=1),
+                    ),
                     text=[f"+${v:,.0f}" for v in df_r_sub["coef_usd"]],
                     textposition="outside",
+                    textfont=dict(color="#A7F3D0", size=12, family=PLOTLY_DARK_FONT),
                     hovertext=hover_txt,
                     hoverinfo="text",
                 )
             )
-            fig_ridge.update_layout(
-                template="plotly_dark",
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(0,0,0,0)",
-                height=max(340, len(df_r_sub) * 34 + 80),
-                margin=dict(l=20, r=80, t=20, b=20),
+            _style_plotly_dark(
+                fig_ridge,
+                height=max(350, len(df_r_sub) * 36 + 80),
+                margin=dict(l=20, r=86, t=18, b=24),
                 xaxis=dict(
                     title="控制職務家族後之估計正向年薪溢價 (USD)",
                     tickprefix="$",
                     tickformat="+,.0f",
                     rangemode="tozero",
-                    gridcolor="rgba(148,163,184,0.18)",
                 ),
-                yaxis=dict(title=""),
+                yaxis=dict(title="", showgrid=False),
             )
-            st.plotly_chart(fig_ridge, width="stretch")
+            st.plotly_chart(fig_ridge, width="stretch", config=PLOTLY_CHART_CONFIG)
             with st.expander("學理對照：年薪預測路線、正則化 vs. 正規化，以及底層求解法", expanded=False):
                 st.markdown(
                     "- **為何走「迴歸預測」路線：** 美國有效年薪（$n = 7,635$）屬於標準**連續數值（Continuous Data）**，因此由監督式學習的「數量分析 → 連續 Data → 預測」路線切入。\n"

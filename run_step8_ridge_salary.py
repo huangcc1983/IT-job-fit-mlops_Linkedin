@@ -85,7 +85,7 @@ def main():
     else:
         X_cert = csr_matrix((len(sub), 0))
 
-    # 3. 實務技能二元矩陣（僅納入美國年薪子集樣本數 >= 20 者）
+    # 3. 實務技能二元矩陣（僅納入美國年薪子集樣本數 >= 10 者）
     skill_lists = sub[skill_col].apply(lambda v: [s for s in set(split_skills(v)) if s in skills_pool])
     skill_freq = {}
     for sl in skill_lists:
