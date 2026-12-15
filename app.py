@@ -3193,7 +3193,7 @@ with tab4:
     st.divider()
 
     # --- 三、Ridge 迴歸：證照與技能「控制後年薪溢價」分析（僅正向 Top 10） ---
-    st.markdown('<div class="section-title">三、 Ridge 迴歸：證照與技能「控制後年薪溢價」分析（正向 Top 10）</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-title">三、 Ridge 迴歸：證照與技能「控制後正向年薪溢價」分析（最多前 10 名）</div>', unsafe_allow_html=True)
     st.warning(
         "⚠️ **統計判讀免責聲明（相關非因果）**：本區 RidgeCV 模型（$R^2 \\approx 0.50$，**5-Fold CV MAE 約 $24,000 USD**）所估計之「年薪溢價」僅反映美國 2024 年招募市場之**統計相關性，並非因果關係**。"
         "實務上同職務家族內出現「有證照者中位數反而較低」等現象，常受**職級（Seniority）與地區結構混淆**影響，請搭配 MAE 誤差範圍謹慎解讀，切勿直接外推至台灣薪資市場。"
@@ -3208,7 +3208,7 @@ with tab4:
 
         st.caption(
             f"說明：於美國有效年薪子集（n = {ridge_metrics.get('n_samples', 0):,}）上控制 6 大職務家族後，以 RidgeCV 估計 "
-            f"{ridge_metrics.get('n_certs_used', 0)} 項證照／框架與 {ridge_metrics.get('n_skills_used', 0)} 項實務技能對年薪的邊際影響；下方聚焦呈現正向溢價 Top 10。"
+            f"{ridge_metrics.get('n_certs_used', 0)} 項證照／框架與 {ridge_metrics.get('n_skills_used', 0)} 項實務技能對年薪的邊際影響；下方聚焦呈現具備正向邊際溢價之特徵（最多顯示前 10 名；證照／管理框架共 8 項呈正向溢價）。"
         )
 
         ridge_filter = st.radio(
