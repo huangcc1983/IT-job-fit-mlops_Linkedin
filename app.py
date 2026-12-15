@@ -3244,7 +3244,7 @@ with tab4:
                         line=dict(color="rgba(110, 231, 183, 0.35)", width=1),
                     ),
                     text=[f"+${v:,.0f}" for v in df_r_sub["coef_usd"]],
-                    textposition="outside",
+                    textposition="outside", cliponaxis=False,
                     textfont=dict(color="#A7F3D0", size=12, family=PLOTLY_DARK_FONT),
                     hovertext=hover_txt,
                     hoverinfo="text",
@@ -3262,6 +3262,8 @@ with tab4:
                 ),
                 yaxis=dict(title="", showgrid=False),
             )
+            fig_ridge.update_xaxes(range=[0, max(max(tr.x) for tr in fig_ridge.data if getattr(tr, 'x', None) is not None) * 1.24], automargin=True)
+            fig_ridge.update_layout(margin=dict(r=70))
             st.plotly_chart(fig_ridge, width="stretch", config=PLOTLY_CHART_CONFIG)
             with st.expander("學理對照：年薪預測路線、正則化 vs. 正規化，以及底層求解法", expanded=False):
                 st.markdown(
