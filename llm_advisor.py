@@ -13,10 +13,10 @@ except Exception:  # pragma: no cover
 
 
 AVAILABLE_MODELS: List[str] = [
-    "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
-    "gemini-3.7-flash",
     "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
     "gemini-4-hydrogen",
 ]
 
@@ -193,8 +193,12 @@ def _classify_error_tag(err_text: str) -> str:
         return "429配額上限"
     if "404" in up or "NOT_FOUND" in up:
         return "404模型停用"
-    if "400" in up or "403" in up or "API_KEY_INVALID" in up:
+    if "API_KEY_INVALID" in up or "API KEY NOT VALID" in up:
         return "金鑰無效"
+    if "400" in up or "INVALID_ARGUMENT" in up:
+        return "參數不相容"
+    if "403" in up or "PERMISSION_DENIED" in up:
+        return "權限未開放"
     if "空白" in err_text:
         return "回傳空白"
     return "異常"
@@ -444,7 +448,9 @@ def generate_career_advice(
     deadline = time.monotonic() + total_timeout_sec
     attempt_tags: List[str] = []
 
-    for candidate_model in model_queue:
+    for idx, candidate_model in enumerate(model_queue):
+        if idx > 0:
+            time.sleep(0.8)
         remaining = deadline - time.monotonic()
         if remaining <= 1.5:
             errors_log.append(f"已達整體雲端等待上限（{total_timeout_sec:.0f} 秒），自動切回離線模板")
