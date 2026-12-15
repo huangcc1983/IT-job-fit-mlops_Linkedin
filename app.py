@@ -3192,7 +3192,7 @@ with tab4:
 
     st.divider()
 
-    # --- 三、Ridge 迴歸：證照與技能「控制後年薪溢價」分析（僅正向 Top 10） ---
+    # --- 三、 Ridge 迴歸：證照與技能「控制後正向年薪溢價」分析（最多前 10 名）
     st.markdown('<div class="section-title">三、 Ridge 迴歸：證照與技能「控制後正向年薪溢價」分析（最多前 10 名）</div>', unsafe_allow_html=True)
     st.warning(
         "⚠️ **統計判讀免責聲明（相關非因果）**：本區 RidgeCV 模型（$R^2 \\approx 0.50$，**5-Fold CV MAE 約 $24,000 USD**）所估計之「年薪溢價」僅反映美國 2024 年招募市場之**統計相關性，並非因果關係**。"
