@@ -24,3 +24,7 @@ step4_split_map.csv
 .agents/
 *.log
 .pytest_cache/
+
+# Local editor config & temporary code bundle
+project_code_bundle.md
+.vscode/
