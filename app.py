@@ -11,7 +11,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from predictor_engine import JobFamilyPredictor
-from llm_advisor import AVAILABLE_MODELS, generate_career_advice, resolve_api_key, test_api_key
+from llm_advisor import AVAILABLE_MODELS, generate_career_advice, resolve_api_key, test_api_key, analyze_top_feature_alignment
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_PKL_FILE = os.path.join(BASE_DIR, "job_family_classifier_g3a.pkl")
@@ -924,6 +924,94 @@ def _clean_mode_label(raw_label: str) -> str:
     if "gemini" in txt.lower() or "雲端" in txt:
         return "引用 Gemini API 雲端模式"
     return "離線結構化模板模式"
+
+
+def _build_diagnosis_markdown(
+    best_fam: str,
+    best_prob: float,
+    rankings: list[dict],
+    used_certs: list[str],
+    used_skills: list[str],
+    top_features_by_family: dict,
+    salary_summary: dict | None,
+    advice_content: str,
+    mode_label: str,
+) -> str:
+    """組裝結構化 Markdown 診斷報告供使用者一鍵匯出留存。"""
+    from datetime import datetime
+
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+    clean_certs = [re.sub(r"^(?:cert_std:|cert_|std_)", "", str(c)) for c in used_certs]
+    certs_str = "、".join(clean_certs) if clean_certs else "無"
+    skills_str = "、".join(used_skills) if used_skills else "無"
+
+    extra_noise = {"civil engineering", "cash handling", "cnc programming", "retail experience"}
+    clean_tf = {
+        k: [
+            it for it in v
+            if str(it.get("name", it.get("feature", ""))).replace("skill:", "").strip().lower() not in extra_noise
+        ]
+        for k, v in (top_features_by_family or {}).items()
+    }
+    matched_top, missing_top = analyze_top_feature_alignment(
+        selected_certs_stds=used_certs,
+        selected_skills=used_skills,
+        top_family_name=best_fam,
+        top_features_by_family=clean_tf,
+        top_n=10,
+    )
+    matched_str = "、".join(matched_top) if matched_top else "尚未命中 Top-10 高權重特徵"
+    missing_str = "、".join(missing_top[:6]) if missing_top else "已涵蓋主要高權重特徵"
+
+    rank_rows = []
+    for idx, item in enumerate(rankings or [], 1):
+        fam = str(item.get("job_family", ""))
+        prob_pct = float(item.get("probability", 0.0)) * 100.0
+        rank_rows.append(f"| {idx} | {fam} | {prob_pct:.2f}% |")
+    rank_table = "\n".join(rank_rows) if rank_rows else "| - | 無資料 | - |"
+
+    sal_block = ""
+    if isinstance(salary_summary, dict) and salary_summary.get("median_usd") is not None:
+        med = float(salary_summary["median_usd"])
+        cnt = int(salary_summary.get("sample_count", 0))
+        sal_block = (
+            f"\n## 四、美國有效年薪子集參考（僅供國際市場對照）\n\n"
+            f"- **首選職務家族中位數年薪**：`${med:,.0f} USD`（美國有效樣本 `{cnt:,}` 筆）\n"
+            f"- **統計邊界聲明**：本數據來自 2024 年美國招募市場快照，僅供統計相關性參考（非因果推論，RidgeCV MAE 約 `$24,000 USD`），不直接等同台灣薪資水準。\n"
+        )
+
+    sec_num_advice = "五" if sal_block else "四"
+    return f"""# IT 職務家族適配度診斷報告
+
+- **產出時間**：{ts}
+- **首選適配職務家族**：{best_fam}（`{best_prob:.2f}%`）
+- **建議生成模式**：{mode_label}
+
+---
+
+## 一、輸入條件摘要
+
+- **客觀認證（證照／管理框架）**：{certs_str}
+- **實務技能**：{skills_str}
+
+## 二、6 大職務家族適配機率分布
+
+| 排名 | 職務家族 | 校準預測機率 |
+| :---: | :--- | ---: |
+{rank_table}
+
+## 三、首選家族高權重特徵對照
+
+- **已命中高權重特徵**：{matched_str}
+- **最優先補強缺口**：{missing_str}
+{sal_block}
+## {sec_num_advice}、職涯適配解析與行動建議
+
+{advice_content.strip()}
+
+---
+*本報告由「IT 職務家族適配度預測與 AI 職涯建議系統（KDD × MLOps）」產出，實際求職請結合目標職缺說明書（Job Description）綜合評估。*
+"""
 
 
 def _format_advice_content(raw_content: str, is_cloud_mode: bool) -> str:
@@ -2937,10 +3025,31 @@ with tab2:
                 with st.expander("檢視完整錯誤紀錄", expanded=False):
                     st.markdown(fb_details)
 
+        formatted_advice_md = _format_advice_content(advice_res.get("content", ""), is_cloud)
         with st.container(border=True):
             st.markdown('<div class="advice-card-body">', unsafe_allow_html=True)
-            st.markdown(_format_advice_content(advice_res.get("content", ""), is_cloud))
+            st.markdown(formatted_advice_md)
             st.markdown("</div>", unsafe_allow_html=True)
+
+        _report_md = _build_diagnosis_markdown(
+            best_fam=best_fam,
+            best_prob=best_prob,
+            rankings=rankings,
+            used_certs=used_certs,
+            used_skills=used_skills,
+            top_features_by_family=top_features_by_family,
+            salary_summary=_get_family_salary_summary(df_salary, best_fam),
+            advice_content=formatted_advice_md,
+            mode_label=f"{_clean_mode_label(raw_mode_label)}{mode_detail}",
+        )
+        _safe_fam_slug = re.sub(r"[^0-9A-Za-z]+", "_", str(best_fam)).strip("_").lower() or "report"
+        st.download_button(
+            label="📥 匯出完整診斷報告（Markdown .md）",
+            data=_report_md.encode("utf-8"),
+            file_name=f"it_job_fit_report_{_safe_fam_slug}.md",
+            mime="text/markdown",
+            width="stretch",
+        )
 
     st.write("")
     _render_glossary_expander(

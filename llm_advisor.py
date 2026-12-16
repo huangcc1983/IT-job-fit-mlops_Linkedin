@@ -38,7 +38,7 @@ def _create_genai_client(api_key: str, timeout_sec: float):
 
 
 def resolve_api_key(ui_api_key: str = "") -> Tuple[str, str]:
-    """解析 API Key 來源：優先使用手動輸入，其次系統環境變數 GEMINI_API_KEY / GOOGLE_API_KEY。"""
+    """解析 API Key 來源：手動輸入 → 系統環境變數 → Streamlit Secrets（安全防呆）。"""
     cleaned_ui = (ui_api_key or "").strip()
     if cleaned_ui:
         return cleaned_ui, "手動輸入"
@@ -47,6 +47,16 @@ def resolve_api_key(ui_api_key: str = "") -> Tuple[str, str]:
         env_key = (os.environ.get(env_name) or "").strip()
         if env_key:
             return env_key, "系統環境變數"
+
+    try:
+        import streamlit as st
+
+        for secret_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+            secret_val = st.secrets.get(secret_name, "")
+            if secret_val and str(secret_val).strip():
+                return str(secret_val).strip(), "Streamlit Secrets"
+    except Exception:
+        pass
 
     return "", "未設定"
 
@@ -94,10 +104,43 @@ def _build_model_queue(primary_model: str) -> List[str]:
 
 def _clean_feat_label(raw_name: str) -> str:
     s = str(raw_name or "").strip()
-    for prefix in ("skill:", "cert_", "std_"):
+    for prefix in ("cert_std:", "skill:", "cert_", "std_"):
         if s.startswith(prefix):
             return s[len(prefix):]
     return s
+
+
+def analyze_top_feature_alignment(
+    selected_certs_stds: List[str],
+    selected_skills: List[str],
+    top_family_name: str,
+    top_features_by_family: Dict[str, List[Dict]],
+    top_n: int = 10,
+) -> Tuple[List[str], List[str]]:
+    """比對使用者已勾選條件與首選家族 Top-N 高權重特徵，回傳 (已命中清單, 未命中缺口清單)。"""
+    selected_norm = {
+        _clean_feat_label(x).lower()
+        for x in (selected_certs_stds + selected_skills)
+        if str(x or "").strip()
+    }
+    feat_items = top_features_by_family.get(top_family_name, [])
+    matched_top: List[str] = []
+    missing_top: List[str] = []
+    seen_norm = set()
+
+    for item in feat_items[:top_n]:
+        if isinstance(item, dict) and item.get("feature"):
+            clean_f = _clean_feat_label(str(item["feature"]))
+            key_norm = clean_f.lower()
+            if not key_norm or key_norm in seen_norm:
+                continue
+            seen_norm.add(key_norm)
+            if key_norm in selected_norm:
+                matched_top.append(clean_f)
+            else:
+                missing_top.append(clean_f)
+
+    return matched_top, missing_top
 
 
 def _format_prompt(
@@ -122,17 +165,13 @@ def _format_prompt(
     certs_text = "、".join(clean_certs) if clean_certs else "無"
     skills_text = "、".join(selected_skills) if selected_skills else "無"
 
-    selected_norm = {_clean_feat_label(x).lower() for x in (selected_certs_stds + selected_skills)}
-    feat_items = top_features_by_family.get(top_1_name, [])
-    matched_top: List[str] = []
-    missing_top: List[str] = []
-    for item in feat_items[:10]:
-        if isinstance(item, dict) and item.get("feature"):
-            clean_f = _clean_feat_label(str(item["feature"]))
-            if clean_f.lower() in selected_norm:
-                matched_top.append(clean_f)
-            else:
-                missing_top.append(clean_f)
+    matched_top, missing_top = analyze_top_feature_alignment(
+        selected_certs_stds=selected_certs_stds,
+        selected_skills=selected_skills,
+        top_family_name=top_1_name,
+        top_features_by_family=top_features_by_family,
+        top_n=10,
+    )
 
     matched_text = "、".join(matched_top) if matched_top else "尚未命中首選家族 Top-10 高權重特徵"
     missing_text = "、".join(missing_top[:6]) if missing_top else "已涵蓋主要高權重特徵，建議依目標 JD 深化"
@@ -221,39 +260,49 @@ def _generate_offline_fallback(
     top_2_name = top_2.get("job_family", "無")
     top_2_prob = top_2.get("probability", 0.0)
 
-    clean_certs = [
-        c[5:] if c.startswith("cert_") else (c[4:] if c.startswith("std_") else c)
-        for c in selected_certs_stds
-    ]
+
+    clean_certs = [_clean_feat_label(c) for c in selected_certs_stds]
     certs_text = "、".join(clean_certs) if clean_certs else "無"
     skills_text = "、".join(selected_skills) if selected_skills else "無"
 
-    feat_items = top_features_by_family.get(top_1_name, [])
-    feat_names = []
-    for item in feat_items:
-        if isinstance(item, dict) and item.get("feature"):
-            f_str = str(item.get("feature", "")).strip()
-            for prefix in ("skill:", "cert_", "std_"):
-                if f_str.startswith(prefix):
-                    f_str = f_str[len(prefix):]
-                    break
-            feat_names.append(f_str)
-    feat_text = "、".join(feat_names[:5]) if feat_names else "依實際 Job Description 補充"
+    matched_top, missing_top = analyze_top_feature_alignment(
+        selected_certs_stds=selected_certs_stds,
+        selected_skills=selected_skills,
+        top_family_name=top_1_name,
+        top_features_by_family=top_features_by_family,
+        top_n=10,
+    )
+    matched_text = (
+        "、".join(matched_top)
+        if matched_top
+        else "尚未命中首選家族 Top-10 高權重特徵（建議優先強化核心代表技能）"
+    )
+    missing_text = (
+        "、".join(missing_top[:5])
+        if missing_top
+        else "已完整涵蓋首選家族主要高權重特徵，建議依目標 JD 深化實戰深度"
+    )
+    strength_hint = (
+        f"已命中的高權重優勢（{'、'.join(matched_top[:3])}）"
+        if matched_top
+        else "既有證照／合規框架與實務專案成果"
+    )
 
     analysis_md = f"""
 ### 適配度解析（離線結構化模板模式）
 
-* **最高適配職務家族**：`{top_1_name}`（模型預測機率 `{top_1_prob * 100:.1f}%`）
-* **次要候選方向**：`{top_2_name}`（`{top_2_prob * 100:.1f}%`），建議可一併對照角色重疊度。
-* **已勾選客觀認證（證照／框架）**：`{certs_text}`
-* **已勾選能力條件（技能）**：`{skills_text}`
+- **最高適配職務家族**：`{top_1_name}`（模型預測機率 `{top_1_prob * 100:.1f}%`）
+- **次要候選方向**：`{top_2_name}`（`{top_2_prob * 100:.1f}%`），建議可一併對照角色重疊度。
+- **已勾選客觀認證（證照／框架）**：`{certs_text}`
+- **已勾選能力條件（技能）**：`{skills_text}`
+- **已命中首選家族高權重特徵**：`{matched_text}`
 """.strip()
 
     advice_md = f"""
 ### 補強與行動建議
 
-* **該職務家族代表性高權重特徵參考**：`{feat_text}`（僅供職能方向對照）。
-* **建議做法**：先盤點既有證照／合規框架與實務專案成果的對應關係，再對照目標職缺說明書（Job Description）補齊缺少的關鍵技能與作品呈現。
+- **最優先補強缺口（首選家族高權重未命中特徵）**：`{missing_text}`（依線性模型區辨權重排序）。
+- **個人化行動策略**：先將{strength_hint}轉化為可量化的履歷與作品集亮點，再針對上述缺口與目標職缺說明書（Job Description）規劃階段性補強。
 """.strip()
 
     full_md = f"{analysis_md}\n\n{advice_md}"
