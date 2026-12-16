@@ -1,16 +1,33 @@
 # IT 職務家族適配度預測與 AI 職涯建議系統（KDD × MLOps）
 
-🔗 **線上互動展示系統（免登入、免金鑰即可體驗）：** https://it-job-fit-mlops-linkedin.streamlit.app  
-📦 **GitHub 專案倉庫：** https://github.com/huangcc1983/It-job-fit-mlops_Linkedin  
-📄 **模型規格書：** [`MODEL_CARD.md`](./MODEL_CARD.md) ｜ 🧪 **單元測試與 CI：** [`tests/test_predictor.py`](./tests/test_predictor.py) · [`.github/workflows/ci.yml`](./.github/workflows/ci.yml)
-
-<p align="left">
-  <a href="https://it-job-fit-mlops-linkedin.streamlit.app">
-    <img src="assets/qr_streamlit_app.png" alt="Streamlit App QR Code" width="180" />
-  </a>
-</p>
-
-本專案結合 **KDD（資料庫知識發現）** 與 **MLOps（機器學習營運）** 雙軌架構，從 134.8 萬筆 LinkedIn 公開招募資料收斂出 72,700 筆 IT 建模母體，訓練輕量化多類別分類器（`LinearSVC + CalibratedClassifierCV`），並整合 **Google Gemini API 雙模式容錯引擎**與 **Streamlit 互動式儀表板**，提供 6 大 IT 職務家族適配度預測、特徵權重可解釋性解析與美國有效年薪子集洞察。
+<table>
+  <tr>
+    <td valign="top">
+      <p>
+        🔗 <b>線上互動展示系統（免登入、免金鑰）：</b><br/>
+        <a href="https://it-job-fit-mlops-linkedin.streamlit.app">https://it-job-fit-mlops-linkedin.streamlit.app</a>
+      </p>
+      <p>
+        📦 <b>GitHub 專案倉庫：</b><br/>
+        <a href="https://github.com/huangcc1983/It-job-fit-mlops_Linkedin">https://github.com/huangcc1983/It-job-fit-mlops_Linkedin</a>
+      </p>
+      <p>
+        📄 <b>模型規格書：</b> <a href="./MODEL_CARD.md"><code>MODEL_CARD.md</code></a> ｜
+        🧪 <b>單元測試與 CI：</b> <a href="./tests/test_predictor.py"><code>test_predictor.py</code></a> · <a href="./.github/workflows/ci.yml"><code>ci.yml</code></a>
+      </p>
+      <p>
+        本專案結合 <b>KDD（資料庫知識發現）</b> 與 <b>MLOps（機器學習營運）</b> 雙軌架構，從 134.8 萬筆 LinkedIn 公開招募資料收斂出 72,700 筆 IT 建模母體，訓練輕量化多類別分類器（<code>LinearSVC + CalibratedClassifierCV</code>），並整合 <b>Google Gemini API 雙模式容錯引擎</b>與 <b>Streamlit 互動式儀表板</b>，提供 6 大 IT 職務家族適配度預測、特徵權重可解釋性解析與美國有效年薪子集洞察。
+      </p>
+    </td>
+    <td width="190" align="center" valign="middle">
+      <a href="https://it-job-fit-mlops-linkedin.streamlit.app">
+        <img src="assets/qr_streamlit_app.png" alt="Streamlit App QR Code" width="145" />
+      </a>
+      <br/>
+      <sub><b>📱 手機掃描即時體驗</b><br/>（點擊圖片亦可開啟）</sub>
+    </td>
+  </tr>
+</table>
 
 ## 核心架構與技術亮點
 
