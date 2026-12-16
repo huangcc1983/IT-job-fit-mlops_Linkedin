@@ -183,7 +183,7 @@
 ### 2. GenAI 雙模式容錯、延遲調校與可觀測性治理（`llm_advisor.py`）
 * **金鑰安全治理：** 採環境變數（`GEMINI_API_KEY`）優先、側邊欄預設收合且設定 `autocomplete="new-password"`，防範簡報與公用環境下的金鑰外洩。
 * **前沿優先之 5 模型階梯式路由與 SLA 預算鎖死：**
-  * 雲端請求設定 **單次呼叫上限 20 秒**、**整體等待總預算 45 秒**（以 `min(20s, remaining_budget)` 嚴格控管）；當首選模型遭遇 `503`、`404`、`429` 或逾時異常時，自動依序切換 5 款高可用文字生成模型：`gemini-4-hydrogen` → `gemini-3.8-flash` → `gemini-3.7-flash` → `gemini-3.5-flash` → `gemini-3.5-flash-lite`。
+  * 雲端請求設定 **單次呼叫上限 20 秒**、**整體等待總預算 45 秒**（以 `min(20s, remaining_budget)` 嚴格控管）；當首選模型遭遇 `503`、`404`、`429` 或逾時異常時，自動依序切換 5 款高可用文字生成模型：`gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.1-flash-lite` → `gemini-3.5-flash-lite` → `gemini-4-hydrogen`。
 * **輸出長度與生成參數控管（Generation Config & Prompt Shaping）：** 透過設定 `max_output_tokens=4096` 與 `temperature=0.4` 穩定輸出品質與避免繁體中文句中截斷，並將結構化輸出精煉為 `450～600 字`，搭配單次 `20` 秒、總計 `45` 秒的逾時預算與多模型備援機制，提升雲端推論的穩定度與可控性。
 * **可觀測性與零中斷降級（Observability & Graceful Degradation）：** 卡片底部即時揭露實際套用模型與完整「備援路由說明／離線退避軌跡」；若無金鑰、斷網或所有雲端節點皆不可用，系統零中斷維持離線結構化模板輸出，確保服務 100% 穩定可用。
 
