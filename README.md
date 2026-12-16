@@ -4,6 +4,12 @@
 📦 **GitHub 專案倉庫：** https://github.com/huangcc1983/It-job-fit-mlops_Linkedin  
 📄 **模型規格書：** [`MODEL_CARD.md`](./MODEL_CARD.md) ｜ 🧪 **單元測試與 CI：** [`tests/test_predictor.py`](./tests/test_predictor.py) · [`.github/workflows/ci.yml`](./.github/workflows/ci.yml)
 
+<p align="left">
+  <a href="https://it-job-fit-mlops-linkedin.streamlit.app">
+    <img src="assets/qr_streamlit_app.png" alt="Streamlit App QR Code" width="180" />
+  </a>
+</p>
+
 本專案結合 **KDD（資料庫知識發現）** 與 **MLOps（機器學習營運）** 雙軌架構，從 134.8 萬筆 LinkedIn 公開招募資料收斂出 72,700 筆 IT 建模母體，訓練輕量化多類別分類器（`LinearSVC + CalibratedClassifierCV`），並整合 **Google Gemini API 雙模式容錯引擎**與 **Streamlit 互動式儀表板**，提供 6 大 IT 職務家族適配度預測、特徵權重可解釋性解析與美國有效年薪子集洞察。
 
 ## 核心架構與技術亮點
