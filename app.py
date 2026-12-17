@@ -3026,22 +3026,25 @@ with tab2:
                 for _idx_w, _w in enumerate(_wif_list):
                     with _wif_cols[_idx_w]:
                         _tag = "認證" if _w["kind"] == "cert" else "技能"
-                        _d_pct = _w["delta_pct"]
+                        _base_2 = round(float(_w["base_prob_pct"]), 2)
+                        _new_2 = round(float(_w["new_prob_pct"]), 2)
+                        _d_pct = round(_new_2 - _base_2, 2)
                         _sign = "+" if _d_pct >= 0 else ""
                         _d_col = "#34D399" if _d_pct >= 0.05 else "#94A3B8"
                         st.markdown(
                             f"""
-                            <div style="padding:0.65rem 0.8rem;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.22);">
+                            <div style="padding:0.65rem 0.8rem;margin-bottom:0.55rem;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.22);">
                                 <div style="font-size:0.74rem;color:#94A3B8;">[{_tag}] 補齊 {_w['display_name']}</div>
                                 <div style="font-size:1.05rem;font-weight:800;color:#F8FAFC;margin-top:0.15rem;">
-                                    {_w['new_prob_pct']:.1f}%
+                                    {_new_2:.2f}%
                                     <span style="font-size:0.85rem;color:{_d_col};margin-left:0.35rem;">({_sign}{_d_pct:.2f} pp)</span>
                                 </div>
-                                <div style="font-size:0.74rem;color:#CBD5E1;margin-top:0.15rem;">原適配度：{_w['base_prob_pct']:.1f}%</div>
+                                <div style="font-size:0.74rem;color:#CBD5E1;margin-top:0.15rem;">原適配度：{_base_2:.2f}%</div>
                             </div>
                             """,
                             unsafe_allow_html=True,
                         )
+                st.caption("註：以上三張卡片為各自獨立單項補齊模擬（非累加），數值統一取至小數點後兩位。")
             else:
                 st.caption("目前輸入已涵蓋主要高權重候選項目。")
 
@@ -3126,6 +3129,13 @@ with tab2:
         _avatar_meta = FAMILY_PERSONA_META.get(str(best_fam), {"file": "avatar_4_cloud.png"})
         _avatar_img_path = _resolve_avatar_path(_avatar_meta["file"])
 
+        _df_ridge_pdf, _ = load_ridge_salary_artifacts()
+        _df_6g_pdf, _cert_sal_pdf, _skill_sal_pdf = build_comprehensive_salary_insights(
+            ENRICHED_FILE,
+            SPLIT_MAP_FILE,
+            tuple(all_certs_stds_sorted),
+            tuple(skills_options),
+        )
         _pdf_bytes = build_diagnosis_pdf(
             best_fam=best_fam,
             best_prob=best_prob,
@@ -3137,6 +3147,14 @@ with tab2:
             advice_content=formatted_advice_md,
             mode_label=_mode_lbl_for_export,
             avatar_path=_avatar_img_path,
+            df_prevalence=df_prevalence,
+            df_weights=df_weights,
+            df_cert_weights=df_cert_weights,
+            df_ridge=_df_ridge_pdf,
+            df_6g_sal=_df_6g_pdf,
+            cert_sal_map=_cert_sal_pdf,
+            skill_sal_map=_skill_sal_pdf,
+            family_meta=FAMILY_PERSONA_META,
         )
         if _pdf_bytes:
             st.download_button(
