@@ -11,7 +11,8 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from predictor_engine import JobFamilyPredictor
-from llm_advisor import AVAILABLE_MODELS, generate_career_advice, resolve_api_key, test_api_key
+from llm_advisor import AVAILABLE_MODELS, generate_career_advice, resolve_api_key, test_api_key, analyze_top_feature_alignment
+from report_generator import build_diagnosis_pdf
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_PKL_FILE = os.path.join(BASE_DIR, "job_family_classifier_g3a.pkl")
@@ -924,6 +925,94 @@ def _clean_mode_label(raw_label: str) -> str:
     if "gemini" in txt.lower() or "雲端" in txt:
         return "引用 Gemini API 雲端模式"
     return "離線結構化模板模式"
+
+
+def _build_diagnosis_markdown(
+    best_fam: str,
+    best_prob: float,
+    rankings: list[dict],
+    used_certs: list[str],
+    used_skills: list[str],
+    top_features_by_family: dict,
+    salary_summary: dict | None,
+    advice_content: str,
+    mode_label: str,
+) -> str:
+    """組裝結構化 Markdown 診斷報告供使用者一鍵匯出留存。"""
+    from datetime import datetime
+
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+    clean_certs = [re.sub(r"^(?:cert_std:|cert_|std_)", "", str(c)) for c in used_certs]
+    certs_str = "、".join(clean_certs) if clean_certs else "無"
+    skills_str = "、".join(used_skills) if used_skills else "無"
+
+    extra_noise = {"civil engineering", "cash handling", "cnc programming", "retail experience"}
+    clean_tf = {
+        k: [
+            it for it in v
+            if str(it.get("name", it.get("feature", ""))).replace("skill:", "").strip().lower() not in extra_noise
+        ]
+        for k, v in (top_features_by_family or {}).items()
+    }
+    matched_top, missing_top = analyze_top_feature_alignment(
+        selected_certs_stds=used_certs,
+        selected_skills=used_skills,
+        top_family_name=best_fam,
+        top_features_by_family=clean_tf,
+        top_n=10,
+    )
+    matched_str = "、".join(matched_top) if matched_top else "尚未命中 Top-10 高權重特徵"
+    missing_str = "、".join(missing_top[:6]) if missing_top else "已涵蓋主要高權重特徵"
+
+    rank_rows = []
+    for idx, item in enumerate(rankings or [], 1):
+        fam = str(item.get("job_family", ""))
+        prob_pct = float(item.get("probability", 0.0)) * 100.0
+        rank_rows.append(f"| {idx} | {fam} | {prob_pct:.2f}% |")
+    rank_table = "\n".join(rank_rows) if rank_rows else "| - | 無資料 | - |"
+
+    sal_block = ""
+    if isinstance(salary_summary, dict) and salary_summary.get("median_usd") is not None:
+        med = float(salary_summary["median_usd"])
+        cnt = int(salary_summary.get("sample_count", 0))
+        sal_block = (
+            f"\n## 四、美國有效年薪子集參考（僅供國際市場對照）\n\n"
+            f"- **首選職務家族中位數年薪**：`${med:,.0f} USD`（美國有效樣本 `{cnt:,}` 筆）\n"
+            f"- **統計邊界聲明**：本數據來自 2024 年美國招募市場快照，僅供統計相關性參考（非因果推論，RidgeCV MAE 約 `$24,000 USD`），不直接等同台灣薪資水準。\n"
+        )
+
+    sec_num_advice = "五" if sal_block else "四"
+    return f"""# IT 職務家族適配度診斷報告
+
+- **產出時間**：{ts}
+- **首選適配職務家族**：{best_fam}（`{best_prob:.2f}%`）
+- **建議生成模式**：{mode_label}
+
+---
+
+## 一、輸入條件摘要
+
+- **客觀認證（證照／管理框架）**：{certs_str}
+- **實務技能**：{skills_str}
+
+## 二、6 大職務家族適配機率分布
+
+| 排名 | 職務家族 | 校準預測機率 |
+| :---: | :--- | ---: |
+{rank_table}
+
+## 三、首選家族高權重特徵對照
+
+- **已命中高權重特徵**：{matched_str}
+- **最優先補強缺口**：{missing_str}
+{sal_block}
+## {sec_num_advice}、職涯適配解析與行動建議
+
+{advice_content.strip()}
+
+---
+*本報告由「IT 職務家族適配度預測與 AI 職涯建議系統（KDD × MLOps）」產出，實際求職請結合目標職缺說明書（Job Description）綜合評估。*
+"""
 
 
 def _format_advice_content(raw_content: str, is_cloud_mode: bool) -> str:
@@ -2097,11 +2186,11 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab1, tab2, tab3, tab4 = st.tabs([
-    ":material/account_tree: 1. 專題決策歷程與模型驗證",
-    ":material/psychology: 2. 職務適配預測與 AI 建議",
-    ":material/bar_chart: 3. 職務特徵權重與決策解析",
-    ":material/payments: 4. 美國有效年薪子集洞察",
+tab2, tab3, tab4, tab1 = st.tabs([
+    ":material/psychology: 1. 職務適配預測與 AI 建議",
+    ":material/bar_chart: 2. 職務特徵權重與決策解析",
+    ":material/payments: 3. 美國有效年薪子集洞察",
+    ":material/account_tree: 4. 系統說明與開發歷程（KDD × MLOps）",
 ])
 
 
@@ -2869,6 +2958,94 @@ with tab2:
 
         st.divider()
 
+        # ---------- 2.5 個人化局部可解釋性（w_i * x_i）與 Top-3 缺口 What-if 試算 ----------
+        with st.expander("🔬 模型局部歸因（wᵢ·xᵢ 特徵推力）與 Top-3 缺口 What-if 試算", expanded=True):
+            _exp_data = predictor.explain_prediction(
+                selected_certs_stds=used_certs,
+                selected_skills=used_skills,
+                top_family=best_fam,
+                top_k=5,
+                what_if_n=3,
+            )
+            _pos_drv = _exp_data.get("positive_drivers", [])
+            _neg_drv = _exp_data.get("negative_drivers", [])
+            _wif_list = _exp_data.get("what_if_scenarios", [])
+
+            _col_pos, _col_neg = st.columns(2)
+            with _col_pos:
+                st.markdown("**推高首選適配度的正向助力（wᵢ·xᵢ > 0）**")
+                if _pos_drv:
+                    _max_pos = max(abs(d["contribution"]) for d in _pos_drv) or 1.0
+                    for _d in _pos_drv:
+                        _pct_w = min(100.0, abs(_d["contribution"]) / _max_pos * 100.0)
+                        _lbl = html.escape(re.sub(r"^(?:cert_|std_)", "", _d["display_name"]))
+                        st.markdown(
+                            f"""
+                            <div style="margin-bottom:0.42rem;">
+                                <div style="display:flex;justify-content:space-between;font-size:0.84rem;color:#E2E8F0;">
+                                    <span>{_lbl}</span>
+                                    <span style="color:#34D399;font-weight:700;">+{_d['contribution']:.3f}</span>
+                                </div>
+                                <div style="height:6px;background:rgba(148,163,184,0.18);border-radius:999px;overflow:hidden;margin-top:2px;">
+                                    <div style="width:{_pct_w:.1f}%;height:100%;background:#10B981;border-radius:999px;"></div>
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                else:
+                    st.caption("目前勾選條件中尚無顯著正向推力特徵。")
+
+            with _col_neg:
+                st.markdown("**跨領域拉扯／反證特徵（wᵢ·xᵢ < 0）**")
+                if _neg_drv:
+                    _max_neg = max(abs(d["contribution"]) for d in _neg_drv) or 1.0
+                    for _d in _neg_drv:
+                        _pct_w = min(100.0, abs(_d["contribution"]) / _max_neg * 100.0)
+                        _lbl = html.escape(re.sub(r"^(?:cert_|std_)", "", _d["display_name"]))
+                        st.markdown(
+                            f"""
+                            <div style="margin-bottom:0.42rem;">
+                                <div style="display:flex;justify-content:space-between;font-size:0.84rem;color:#E2E8F0;">
+                                    <span>{_lbl}</span>
+                                    <span style="color:#FB7185;font-weight:700;">{_d['contribution']:.3f}</span>
+                                </div>
+                                <div style="height:6px;background:rgba(148,163,184,0.18);border-radius:999px;overflow:hidden;margin-top:2px;">
+                                    <div style="width:{_pct_w:.1f}%;height:100%;background:#F43F5E;border-radius:999px;"></div>
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                else:
+                    st.caption("目前勾選條件無顯著負向拉扯特徵，訊號相當純粹。")
+
+            st.markdown("**Top-3 缺口 What-if 模擬（若補齊下列未勾選高權重項目）**")
+            if _wif_list:
+                _wif_cols = st.columns(len(_wif_list))
+                for _idx_w, _w in enumerate(_wif_list):
+                    with _wif_cols[_idx_w]:
+                        _tag = "認證" if _w["kind"] == "cert" else "技能"
+                        _d_pct = _w["delta_pct"]
+                        _sign = "+" if _d_pct >= 0 else ""
+                        _d_col = "#34D399" if _d_pct >= 0.05 else "#94A3B8"
+                        st.markdown(
+                            f"""
+                            <div style="padding:0.65rem 0.8rem;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.22);">
+                                <div style="font-size:0.74rem;color:#94A3B8;">[{_tag}] 補齊 {_w['display_name']}</div>
+                                <div style="font-size:1.05rem;font-weight:800;color:#F8FAFC;margin-top:0.15rem;">
+                                    {_w['new_prob_pct']:.1f}%
+                                    <span style="font-size:0.85rem;color:{_d_col};margin-left:0.35rem;">({_sign}{_d_pct:.2f} pp)</span>
+                                </div>
+                                <div style="font-size:0.74rem;color:#CBD5E1;margin-top:0.15rem;">原適配度：{_w['base_prob_pct']:.1f}%</div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+            else:
+                st.caption("目前輸入已涵蓋主要高權重候選項目。")
+
+
         st.markdown('<div class="section-title">3. 適配度解析、補強與行動建議</div>', unsafe_allow_html=True)
 
         if "advice_cache" not in st.session_state:
@@ -2937,10 +3114,58 @@ with tab2:
                 with st.expander("檢視完整錯誤紀錄", expanded=False):
                     st.markdown(fb_details)
 
+        formatted_advice_md = _format_advice_content(advice_res.get("content", ""), is_cloud)
         with st.container(border=True):
             st.markdown('<div class="advice-card-body">', unsafe_allow_html=True)
-            st.markdown(_format_advice_content(advice_res.get("content", ""), is_cloud))
+            st.markdown(formatted_advice_md)
             st.markdown("</div>", unsafe_allow_html=True)
+
+        _sal_sum_for_export = _get_family_salary_summary(df_salary, best_fam)
+        _mode_lbl_for_export = f"{_clean_mode_label(raw_mode_label)}{mode_detail}"
+        _safe_fam_slug = re.sub(r"[^0-9A-Za-z]+", "_", str(best_fam)).strip("_").lower() or "report"
+        _avatar_meta = FAMILY_PERSONA_META.get(str(best_fam), {"file": "avatar_4_cloud.png"})
+        _avatar_img_path = _resolve_avatar_path(_avatar_meta["file"])
+
+        _pdf_bytes = build_diagnosis_pdf(
+            best_fam=best_fam,
+            best_prob=best_prob,
+            rankings=rankings,
+            used_certs=used_certs,
+            used_skills=used_skills,
+            top_features_by_family=top_features_by_family,
+            salary_summary=_sal_sum_for_export,
+            advice_content=formatted_advice_md,
+            mode_label=_mode_lbl_for_export,
+            avatar_path=_avatar_img_path,
+        )
+        if _pdf_bytes:
+            st.download_button(
+                label="📄 匯出完整職涯診斷報告（PDF）",
+                data=_pdf_bytes,
+                file_name=f"it_job_fit_report_{_safe_fam_slug}.pdf",
+                mime="application/pdf",
+                type="primary",
+                width="stretch",
+            )
+        else:
+            _report_md = _build_diagnosis_markdown(
+                best_fam=best_fam,
+                best_prob=best_prob,
+                rankings=rankings,
+                used_certs=used_certs,
+                used_skills=used_skills,
+                top_features_by_family=top_features_by_family,
+                salary_summary=_sal_sum_for_export,
+                advice_content=formatted_advice_md,
+                mode_label=_mode_lbl_for_export,
+            )
+            st.download_button(
+                label="📝 匯出完整診斷報告（Markdown .md）",
+                data=_report_md.encode("utf-8"),
+                file_name=f"it_job_fit_report_{_safe_fam_slug}.md",
+                mime="text/markdown",
+                width="stretch",
+            )
 
     st.write("")
     _render_glossary_expander(
