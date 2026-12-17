@@ -2958,6 +2958,94 @@ with tab2:
 
         st.divider()
 
+        # ---------- 2.5 個人化局部可解釋性（w_i * x_i）與 Top-3 缺口 What-if 試算 ----------
+        with st.expander("🔬 模型局部歸因（wᵢ·xᵢ 特徵推力）與 Top-3 缺口 What-if 試算", expanded=True):
+            _exp_data = predictor.explain_prediction(
+                selected_certs_stds=used_certs,
+                selected_skills=used_skills,
+                top_family=best_fam,
+                top_k=5,
+                what_if_n=3,
+            )
+            _pos_drv = _exp_data.get("positive_drivers", [])
+            _neg_drv = _exp_data.get("negative_drivers", [])
+            _wif_list = _exp_data.get("what_if_scenarios", [])
+
+            _col_pos, _col_neg = st.columns(2)
+            with _col_pos:
+                st.markdown("**推高首選適配度的正向助力（wᵢ·xᵢ > 0）**")
+                if _pos_drv:
+                    _max_pos = max(abs(d["contribution"]) for d in _pos_drv) or 1.0
+                    for _d in _pos_drv:
+                        _pct_w = min(100.0, abs(_d["contribution"]) / _max_pos * 100.0)
+                        _lbl = html.escape(re.sub(r"^(?:cert_|std_)", "", _d["display_name"]))
+                        st.markdown(
+                            f"""
+                            <div style="margin-bottom:0.42rem;">
+                                <div style="display:flex;justify-content:space-between;font-size:0.84rem;color:#E2E8F0;">
+                                    <span>{_lbl}</span>
+                                    <span style="color:#34D399;font-weight:700;">+{_d['contribution']:.3f}</span>
+                                </div>
+                                <div style="height:6px;background:rgba(148,163,184,0.18);border-radius:999px;overflow:hidden;margin-top:2px;">
+                                    <div style="width:{_pct_w:.1f}%;height:100%;background:#10B981;border-radius:999px;"></div>
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                else:
+                    st.caption("目前勾選條件中尚無顯著正向推力特徵。")
+
+            with _col_neg:
+                st.markdown("**跨領域拉扯／反證特徵（wᵢ·xᵢ < 0）**")
+                if _neg_drv:
+                    _max_neg = max(abs(d["contribution"]) for d in _neg_drv) or 1.0
+                    for _d in _neg_drv:
+                        _pct_w = min(100.0, abs(_d["contribution"]) / _max_neg * 100.0)
+                        _lbl = html.escape(re.sub(r"^(?:cert_|std_)", "", _d["display_name"]))
+                        st.markdown(
+                            f"""
+                            <div style="margin-bottom:0.42rem;">
+                                <div style="display:flex;justify-content:space-between;font-size:0.84rem;color:#E2E8F0;">
+                                    <span>{_lbl}</span>
+                                    <span style="color:#FB7185;font-weight:700;">{_d['contribution']:.3f}</span>
+                                </div>
+                                <div style="height:6px;background:rgba(148,163,184,0.18);border-radius:999px;overflow:hidden;margin-top:2px;">
+                                    <div style="width:{_pct_w:.1f}%;height:100%;background:#F43F5E;border-radius:999px;"></div>
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                else:
+                    st.caption("目前勾選條件無顯著負向拉扯特徵，訊號相當純粹。")
+
+            st.markdown("**Top-3 缺口 What-if 模擬（若補齊下列未勾選高權重項目）**")
+            if _wif_list:
+                _wif_cols = st.columns(len(_wif_list))
+                for _idx_w, _w in enumerate(_wif_list):
+                    with _wif_cols[_idx_w]:
+                        _tag = "認證" if _w["kind"] == "cert" else "技能"
+                        _d_pct = _w["delta_pct"]
+                        _sign = "+" if _d_pct >= 0 else ""
+                        _d_col = "#34D399" if _d_pct >= 0.05 else "#94A3B8"
+                        st.markdown(
+                            f"""
+                            <div style="padding:0.65rem 0.8rem;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.22);">
+                                <div style="font-size:0.74rem;color:#94A3B8;">[{_tag}] 補齊 {_w['display_name']}</div>
+                                <div style="font-size:1.05rem;font-weight:800;color:#F8FAFC;margin-top:0.15rem;">
+                                    {_w['new_prob_pct']:.1f}%
+                                    <span style="font-size:0.85rem;color:{_d_col};margin-left:0.35rem;">({_sign}{_d_pct:.2f} pp)</span>
+                                </div>
+                                <div style="font-size:0.74rem;color:#CBD5E1;margin-top:0.15rem;">原適配度：{_w['base_prob_pct']:.1f}%</div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+            else:
+                st.caption("目前輸入已涵蓋主要高權重候選項目。")
+
+
         st.markdown('<div class="section-title">3. 適配度解析、補強與行動建議</div>', unsafe_allow_html=True)
 
         if "advice_cache" not in st.session_state:

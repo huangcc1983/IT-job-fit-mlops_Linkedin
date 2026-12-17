@@ -82,5 +82,21 @@ class TestDemoPresets(unittest.TestCase):
                 self.assertIn(sk.lower(), skills_pool, f"Demo Preset 技能未命中目錄：{sk}")
 
 
+    def test_explain_prediction_and_what_if(self):
+        exp = self.predictor.explain_prediction(
+            ["cert_AWS", "cert_CKA_K8s"],
+            ["aws", "kubernetes", "docker", "terraform", "python"],
+            top_k=5,
+            what_if_n=3,
+        )
+        self.assertIn("target_family", exp)
+        self.assertGreater(len(exp["positive_drivers"]), 0)
+        self.assertLessEqual(len(exp["what_if_scenarios"]), 3)
+        for item in exp["what_if_scenarios"]:
+            self.assertIn("delta_pct", item)
+            self.assertGreaterEqual(item["new_prob_pct"], 0.0)
+            self.assertLessEqual(item["new_prob_pct"], 100.0)
+
+
 if __name__ == "__main__":
     unittest.main()
