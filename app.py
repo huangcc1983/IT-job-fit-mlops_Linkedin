@@ -12,6 +12,7 @@ import streamlit.components.v1 as components
 
 from predictor_engine import JobFamilyPredictor
 from llm_advisor import AVAILABLE_MODELS, generate_career_advice, resolve_api_key, test_api_key, analyze_top_feature_alignment
+from report_generator import build_diagnosis_pdf
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_PKL_FILE = os.path.join(BASE_DIR, "job_family_classifier_g3a.pkl")
@@ -2185,11 +2186,11 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab1, tab2, tab3, tab4 = st.tabs([
-    ":material/account_tree: 1. 專題決策歷程與模型驗證",
-    ":material/psychology: 2. 職務適配預測與 AI 建議",
-    ":material/bar_chart: 3. 職務特徵權重與決策解析",
-    ":material/payments: 4. 美國有效年薪子集洞察",
+tab2, tab3, tab4, tab1 = st.tabs([
+    ":material/psychology: 1. 職務適配預測與 AI 建議",
+    ":material/bar_chart: 2. 職務特徵權重與決策解析",
+    ":material/payments: 3. 美國有效年薪子集洞察",
+    ":material/account_tree: 4. 系統說明與開發歷程（KDD × MLOps）",
 ])
 
 
@@ -3031,25 +3032,52 @@ with tab2:
             st.markdown(formatted_advice_md)
             st.markdown("</div>", unsafe_allow_html=True)
 
-        _report_md = _build_diagnosis_markdown(
+        _sal_sum_for_export = _get_family_salary_summary(df_salary, best_fam)
+        _mode_lbl_for_export = f"{_clean_mode_label(raw_mode_label)}{mode_detail}"
+        _safe_fam_slug = re.sub(r"[^0-9A-Za-z]+", "_", str(best_fam)).strip("_").lower() or "report"
+        _avatar_meta = FAMILY_PERSONA_META.get(str(best_fam), {"file": "avatar_4_cloud.png"})
+        _avatar_img_path = _resolve_avatar_path(_avatar_meta["file"])
+
+        _pdf_bytes = build_diagnosis_pdf(
             best_fam=best_fam,
             best_prob=best_prob,
             rankings=rankings,
             used_certs=used_certs,
             used_skills=used_skills,
             top_features_by_family=top_features_by_family,
-            salary_summary=_get_family_salary_summary(df_salary, best_fam),
+            salary_summary=_sal_sum_for_export,
             advice_content=formatted_advice_md,
-            mode_label=f"{_clean_mode_label(raw_mode_label)}{mode_detail}",
+            mode_label=_mode_lbl_for_export,
+            avatar_path=_avatar_img_path,
         )
-        _safe_fam_slug = re.sub(r"[^0-9A-Za-z]+", "_", str(best_fam)).strip("_").lower() or "report"
-        st.download_button(
-            label="📥 匯出完整診斷報告（Markdown .md）",
-            data=_report_md.encode("utf-8"),
-            file_name=f"it_job_fit_report_{_safe_fam_slug}.md",
-            mime="text/markdown",
-            width="stretch",
-        )
+        if _pdf_bytes:
+            st.download_button(
+                label="📄 匯出完整職涯診斷報告（PDF）",
+                data=_pdf_bytes,
+                file_name=f"it_job_fit_report_{_safe_fam_slug}.pdf",
+                mime="application/pdf",
+                type="primary",
+                width="stretch",
+            )
+        else:
+            _report_md = _build_diagnosis_markdown(
+                best_fam=best_fam,
+                best_prob=best_prob,
+                rankings=rankings,
+                used_certs=used_certs,
+                used_skills=used_skills,
+                top_features_by_family=top_features_by_family,
+                salary_summary=_sal_sum_for_export,
+                advice_content=formatted_advice_md,
+                mode_label=_mode_lbl_for_export,
+            )
+            st.download_button(
+                label="📝 匯出完整診斷報告（Markdown .md）",
+                data=_report_md.encode("utf-8"),
+                file_name=f"it_job_fit_report_{_safe_fam_slug}.md",
+                mime="text/markdown",
+                width="stretch",
+            )
 
     st.write("")
     _render_glossary_expander(
