@@ -13,6 +13,7 @@ import streamlit.components.v1 as components
 from predictor_engine import JobFamilyPredictor
 from llm_advisor import AVAILABLE_MODELS, generate_career_advice, resolve_api_key, test_api_key, analyze_top_feature_alignment
 from report_generator import build_diagnosis_pdf
+from text_extractor import extract_profile_from_text
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_PKL_FILE = os.path.join(BASE_DIR, "job_family_classifier_g3a.pkl")
@@ -2723,6 +2724,44 @@ with tab2:
     st.session_state.setdefault("ms_skills", [])
 
     st.markdown('<div class="section-title">1. 條件勾選區（證照／框架 → 技能）</div>', unsafe_allow_html=True)
+    with st.expander("⚡ 貼上履歷 / 職缺描述（JD）自動萃取條件（本地毫秒級比對、零 API 成本）", expanded=False):
+        _raw_resume_txt = st.text_area(
+            "請貼上英文或中英混雜的履歷摘要、LinkedIn 關於我或 JD 技能需求段落：",
+            height=110,
+            placeholder="例如：Experienced Cloud Engineer with AWS Certified Solutions Architect, CKA, ISO 27001, Python, C++, .NET, Terraform, Kubernetes, Docker, CI/CD pipelines...",
+            key="resume_jd_paste_box",
+        )
+        _ext_col1, _ext_col2 = st.columns([1.3, 2.7], vertical_alignment="center")
+        with _ext_col1:
+            _do_extract = st.button("自動萃取並填入下方條件", width="stretch", key="btn_extract_from_text")
+        with _ext_col2:
+            st.caption("支援特殊符號技能（C++、C#、.NET、Node.js、CI/CD）；僅保留詞表內項目並自動覆蓋填入下方多選框。")
+
+        if _do_extract:
+            if not _raw_resume_txt.strip():
+                st.warning("請先貼上履歷或 JD 文字再點擊萃取。")
+            else:
+                _ext_res = extract_profile_from_text(
+                    raw_text=_raw_resume_txt,
+                    cert_options=cert_only_options,
+                    std_options=std_only_options,
+                    skill_options=skills_options,
+                    max_skills=25,
+                )
+                st.session_state["sel_cert_items"] = _ext_res["certs"]
+                st.session_state["sel_std_items"] = _ext_res["stds"]
+                st.session_state["sel_skills_items"] = _ext_res["skills"]
+                _tot = len(_ext_res["certs"]) + len(_ext_res["stds"]) + len(_ext_res["skills"])
+                if _tot > 0:
+                    st.success(
+                        f"已萃取並填入：專業證照 {len(_ext_res['certs'])} 項、"
+                        f"管理標準 {len(_ext_res['stds'])} 項、實務技能 {len(_ext_res['skills'])} 項！"
+                        " 請直接點擊下方「開始預測職務適配度與產出建議」。"
+                    )
+                    st.rerun()
+                else:
+                    st.info("未比對到符合詞表的證照或技能關鍵字，建議改用英文技術名詞或手動於下方勾選。")
+
 
     # 一鍵帶入範例情境（Demo 防呆專用）
     st.caption("⚡ 快速體驗：點擊下方範例一鍵帶入條件，再按「開始預測」即可檢視結果。")
