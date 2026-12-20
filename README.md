@@ -12,6 +12,10 @@
         <a href="https://github.com/huangcc1983/It-job-fit-mlops_Linkedin">https://github.com/huangcc1983/It-job-fit-mlops_Linkedin</a>
       </p>
       <p>
+        🎬 <b>系統操作示範影片（YouTube）：</b><br/>
+        <a href="https://youtu.be/wEGquByOGiY">https://youtu.be/wEGquByOGiY</a>
+      </p>
+      <p>
         📄 <b>模型規格書：</b> <a href="./MODEL_CARD.md"><code>MODEL_CARD.md</code></a> ｜
         🧪 <b>單元測試與 CI：</b> <a href="./tests/test_predictor.py"><code>test_predictor.py</code></a> · <a href="./.github/workflows/ci.yml"><code>ci.yml</code></a>
       </p>
